@@ -14,6 +14,11 @@ class Index:
     """
 
     def locate(self, column, value):
+        # locations = []
+        # for row in column:
+        #     if 
+        #         locations.append(
+        # return locations
         pass
 
     """

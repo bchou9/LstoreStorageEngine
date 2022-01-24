@@ -27,6 +27,7 @@ class Table:
         self.num_columns = num_columns
         self.page_directory = {}
         self.index = Index(self)
+        self.data = [[] * num_columns]
         pass
 
     def __merge(self):

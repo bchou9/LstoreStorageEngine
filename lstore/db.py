@@ -1,3 +1,4 @@
+from msilib.schema import tables
 from lstore.table import Table
 
 class Database():
@@ -21,16 +22,26 @@ class Database():
     """
     def create_table(self, name, num_columns, key_index):
         table = Table(name, num_columns, key_index)
+        self.tables.append(table)
         return table
 
     """
     # Deletes the specified table
     """
     def drop_table(self, name):
-        pass
+        for i in range(len(self.tables)):
+            if self.tables[i].name == name:
+                self.tables.pop(i)
+                return
+        
+        raise KeyError(f"Table [{name}] does not exist in the database")
 
     """
     # Returns table with the passed name
     """
     def get_table(self, name):
-        pass
+        for i in range(len(self.tables)):
+            if self.tables[i].name == name:
+                return self.tables[i]
+        
+        raise KeyError(f"Table [{name}] does not exist in the database")

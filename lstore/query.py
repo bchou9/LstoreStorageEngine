@@ -17,21 +17,30 @@ class Query:
     """
     # internal Method
     # Read a record with specified RID
-    # Returns True upon succesful deletion
+    # Returns True upon successful deletion
     # Return False if record doesn't exist or is locked due to 2PL
     """
 
     def delete(self, primary_key):
+
         pass
+    
     """
     # Insert a record with specified columns
     # Return True upon succesful insertion
     # Returns False if insert fails for whatever reason
     """
 
-    def insert(self, *columns):
+    def insert(self, *columns) -> None:
+        # columns = [key, 10, 10, 10, 10]
+        # row-based = [[key, 10, 10, 10, 10], [key, 10, 10, 10, 10]]
+        # col-based = [[key1, key2], [10, 10], [10, 10], [10, 10], [10, 10]]
         schema_encoding = '0' * self.table.num_columns
-        pass
+
+        # Add data to the corresponding columns
+        for col in range(self.table.num_columns):
+            self.table.data[col].extend(columns[col])
+        return
 
     """
     # Read a record with specified key
@@ -42,8 +51,25 @@ class Query:
     # Assume that select will never be called on a key that doesn't exist
     """
 
-    def select(self, index_key, column, query_columns):
-        pass
+    def select(self, index_key, column, query_columns) -> list:
+        # EXAMPLE (M1_Tester): query.select(key, 0, [1, 1, 1, 1, 1])[0]
+        # Get all the indices that matches the key
+        all_index = []
+        for index in range(len(self.table.data[column])):
+            if self.table.data[column][index] == index_key:
+                all_index.append(index)
+
+        # Return all the records in the index  
+        all_records = []
+        for index in all_index:
+            record = []
+            for col in range(len(query_columns)):
+                if query_columns[col] == 1:
+                    record.append(self.table.data[col][index])
+            all_records.append(record)
+
+        return all_records
+    
     """
     # Update a record with specified key and columns
     # Returns True if update is succesful
