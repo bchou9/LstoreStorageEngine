@@ -40,32 +40,16 @@ class Query:
 
     """
     # Read a record with specified key
-    # :param key: the key value to select records based on
+    # :param index_value: the value of index you want to search
+    # :param index_column: the column number of index you want to search based on
     # :param query_columns: what columns to return. array of 1 or 0 values.
     # Returns a list of Record objects upon success
     # Returns False if record locked by TPL
     # Assume that select will never be called on a key that doesn't exist
     """
 
-    def select(self, index_key, column, query_columns) -> list:
-        # EXAMPLE (M1_Tester): query.select(key, 0, [1, 1, 1, 1, 1])[0]
-        # Get all the indices that matches the key
-        all_index = []
-        for index in range(len(self.table.data[column])):
-            if self.table.data[column][index] == index_key:
-                all_index.append(index)
-
-        # Return all the records in the index  
-        all_records = []
-        for index in all_index:
-            record = []
-            for col in range(len(query_columns)):
-                if query_columns[col] == 1:
-                    record.append(self.table.data[col][index])
-            all_records.append(record)
-
-        return all_records
-    
+    def select(self, index_value, index_column, query_columns):
+        pass
     """
     # Update a record with specified key and columns
     # Returns True if update is succesful
