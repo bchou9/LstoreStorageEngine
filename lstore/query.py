@@ -32,14 +32,10 @@ class Query:
     """
 
     def insert(self, *columns) -> None:
-        # columns = [key, 10, 10, 10, 10]
-        # row-based = [[key, 10, 10, 10, 10], [key, 10, 10, 10, 10]]
         # col-based = [[key1, key2], [10, 10], [10, 10], [10, 10], [10, 10]]
         schema_encoding = '0' * self.table.num_columns
+        # TODO: Need to initialize start time, RID key.
 
-        # Add data to the corresponding columns
-        for col in range(self.table.num_columns):
-            self.table.data[col].extend(columns[col])
         return
 
     """

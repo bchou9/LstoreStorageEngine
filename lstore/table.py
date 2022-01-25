@@ -25,9 +25,11 @@ class Table:
         self.name = name
         self.key = key
         self.num_columns = num_columns
+        # TODO: Assign rid to current page record. Ex: Page ID + offset
         self.page_directory = {}
         self.index = Index(self)
-        self.data = [[] * num_columns]
+        # TODO: Store physical pages in the table. 1 physical page per 1 column.
+        self.logical_page = []
         pass
 
     def __merge(self):
