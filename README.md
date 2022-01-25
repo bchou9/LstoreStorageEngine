@@ -2,8 +2,8 @@
 
 ## Contributors
 
-Natheethorn Teacharuangchit
-Michael Shaw
-Stuart Feng
-Henry Chou
-Eric Wang
+1. Natheethorn Teacharuangchit
+2. Michael Shaw
+3. Stuart Feng
+4. Henry Chou
+5. Eric Wang
