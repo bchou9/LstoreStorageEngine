@@ -1,4 +1,4 @@
-from msilib.schema import tables
+# from msilib.schema import tables
 from lstore.table import Table
 
 class Database():

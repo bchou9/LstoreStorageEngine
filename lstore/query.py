@@ -1,5 +1,6 @@
 from lstore.table import Table, Record
 from lstore.index import Index
+from struct import unpack
 
 
 class Query:
@@ -24,7 +25,7 @@ class Query:
     def delete(self, primary_key):
 
         pass
-    
+
     """
     # Insert a record with specified columns
     # Return True upon succesful insertion
@@ -32,10 +33,27 @@ class Query:
     """
 
     def insert(self, *columns) -> None:
-        # col-based = [[key1, key2], [10, 10], [10, 10], [10, 10], [10, 10]]
+        # EXAMPLE: col-based = [Page1, Page2, Page3]
+
         schema_encoding = '0' * self.table.num_columns
         # TODO: Need to initialize start time, RID key.
 
+        ### Insert record
+        # Find which logical page is still available
+        page_id = -1
+        for p in range(len(self.table.base_page)):
+            if self.table.base_page[p][0].has_capacity():
+                page_id = p
+        if page_id == -1:
+            self.table.base_page.append(self.table.create_logical_page(self.table.num_columns, "base"))
+            page_id = len(self.table.base_page) - 1
+        # Find the available offset to write
+        offset = -1
+        for i in range(len(columns)):
+            offset = self.table.base_page[page_id][i].write(columns[i])
+        # Assign RID to the page directory
+        rid = f"base-{page_id}+{offset}"
+        self.table.page_directory[rid] = ("base", page_id, offset)
         return
 
     """
@@ -49,15 +67,94 @@ class Query:
     """
 
     def select(self, index_value, index_column, query_columns):
-        pass
+        BASE_PAGE = self.table.base_page
+        TAIL_PAGE = self.table.tail_page
+        # Example: record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
+        rids = []
+        # Find where the records with the key_value are
+        for p_off in range(len(BASE_PAGE)):
+            for d_off in range(BASE_PAGE[p_off][index_column].num_records):
+                value = unpack("!i", BASE_PAGE[p_off][index_column].data[d_off * 4: d_off * 4 + 4])[0]
+                if value == index_value:
+                    rids.append(self.table.page_directory[f"{BASE_PAGE[p_off][0].id}+{d_off}"])
+
+        if len(rids) == 0:
+            raise ValueError("Key does not exist in this table")
+
+        # Retrieve data of all columns from all row
+        all_queried_records = []
+        for page_type, page_offset, data_offset in rids:
+            queried_data = []
+            if page_type == "base":
+                for col in range(len(query_columns)):
+                    if query_columns[col] == 1:
+                        value = unpack("!i", BASE_PAGE[page_offset][col].data[data_offset * 4: data_offset * 4 + 4])[0]
+                        queried_data.append(value)
+            else:
+                for col in range(len(query_columns)):
+                    if query_columns[col] == 1:
+                        value = unpack("!i", TAIL_PAGE[page_offset][col].data[data_offset * 4: data_offset * 4 + 4])[0]
+                        queried_data.append(value)
+            all_queried_records.append(Record(f"{page_type}-{page_offset}+{data_offset}",
+                                              queried_data[0], queried_data))
+        return all_queried_records
+
     """
     # Update a record with specified key and columns
-    # Returns True if update is succesful
+    # Returns True if update is successful
     # Returns False if no records exist with given key or if the target record cannot be accessed due to 2PL locking
     """
 
-    def update(self, primary_key, *columns):
-        pass
+    def update(self, primary_key, *columns) -> bool:
+        # Example: record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
+        BASE_PAGE = self.table.base_page
+        TAIL_PAGE = self.table.tail_page
+        page_offset, data_offset = -1, -1
+
+        # Find where the records with the key_value are
+        for p_off in range(len(BASE_PAGE)):
+            for d_off in range(BASE_PAGE[p_off][0].num_records):
+                value = unpack("!i", BASE_PAGE[p_off][0].data[d_off * 4: d_off * 4 + 4])[0]
+                if value == primary_key:
+                    page_offset, data_offset = p_off, d_off
+
+        # Return False if primary_key can't be found
+        if page_offset == -1 or data_offset == -1:
+            return False
+
+        # Get all the values and update it
+        rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
+        updated_values = []
+        page_type, cur_p_off, cur_d_off = self.table.page_directory[rid]
+        for col in range(len(columns)):
+            if columns[col] is not None:
+                updated_values.append(columns[col])
+            else:
+                if page_type == "base":
+                    updated_values.append(
+                        unpack("!i", BASE_PAGE[cur_p_off][col].data[cur_d_off * 4: cur_d_off * 4 + 4])[0])
+                else:
+                    updated_values.append(
+                        unpack("!i", TAIL_PAGE[cur_p_off][col].data[cur_d_off * 4: cur_d_off * 4 + 4])[0])
+
+        # Append it to the tail page
+        new_p_off = -1
+        new_d_off = -1
+        for p in range(len(TAIL_PAGE)):
+            if TAIL_PAGE[p][0].has_capacity():
+                new_p_off = p
+                for col in range(len(updated_values)):
+                    new_d_off = TAIL_PAGE[p][col].write(updated_values[col])
+        # Ran out of pages, have to create new one
+        if new_p_off == -1 or new_d_off == -1:
+            self.table.tail_page.append(self.table.create_logical_page(self.table.num_columns, "tail"))
+            new_p_off = len(self.table.tail_page) - 1
+            for col in range(len(updated_values)):
+                new_d_off = TAIL_PAGE[new_p_off][col].write(updated_values[col])
+
+        # Update RID
+        self.table.page_directory[rid] = ("tail", new_p_off, new_d_off)
+        return True
 
     """
     :param start_range: int         # Start of the key range to aggregate 
@@ -68,8 +165,15 @@ class Query:
     # Returns False if no record exists in the given range
     """
 
-    def sum(self, start_range, end_range, aggregate_column_index):
-        pass
+    def sum(self, start_range, end_range, aggregate_column_index) -> bool:
+        all_keys_in_range = [i for i in range(start_range, end_range + 1)]
+        # NOTE: if aggregate_index = 1, col_to_select = [0, 1, 0, 0, 0]
+        column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
+        try:
+            all_values = [self.select(val, 0, column_to_select)[0].columns[0] for val in all_keys_in_range]
+        except ValueError:
+            return False
+        return sum(all_values)
 
     """
     incremenets one column of the record
