@@ -169,9 +169,13 @@ class Query:
         all_keys_in_range = [i for i in range(start_range, end_range + 1)]
         # NOTE: if aggregate_index = 1, col_to_select = [0, 1, 0, 0, 0]
         column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
-        try:
-            all_values = [self.select(val, 0, column_to_select)[0].columns[0] for val in all_keys_in_range]
-        except ValueError:
+        all_values = []
+        for key in all_keys_in_range:
+            try:
+                all_values.append(self.select(key, 0, column_to_select)[0].columns[0])
+            except ValueError:
+                continue
+        if len(all_values) == 0:
             return False
         return sum(all_values)
 
