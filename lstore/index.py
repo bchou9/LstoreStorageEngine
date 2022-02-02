@@ -7,7 +7,7 @@ class Index:
     def __init__(self, table):
         # One index for each table. All our empty initially.
         # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
-        self.indices = [{}] *  table.num_columns
+        self.indices = [{} for _ in range(table.num_columns)]
 
     """
     # returns the location of all records with the given value on column "column"

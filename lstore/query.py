@@ -1,7 +1,7 @@
 from lstore.table import Table, Record
 from lstore.index import Index
 from struct import unpack
-
+from copy import deepcopy
 
 class Query:
     """
@@ -83,18 +83,18 @@ class Query:
         #         value = unpack("!i", BASE_PAGE[p_off][index_column].data[d_off * 4: d_off * 4 + 4])[0]
         #         if value == index_value:
         #             rids.append(self.table.page_directory[f"{BASE_PAGE[p_off][0].id}+{d_off}"])
-        rids = self.table.index.locate(index_column, index_value)
+        rids = deepcopy(self.table.index.locate(index_column, index_value))
 
         if rids is None:
             raise ValueError("Key does not exist in this table")
 
         # Consult with page directory
-        for i in range(len(rids)):
-            rids[i] = self.table.page_directory[rids[i]]
+
+        data_locations = [self.table.page_directory[rids[i]] for i in range(len(rids))]
 
         # Retrieve data of all columns from all row
         all_queried_records = []
-        for page_type, page_offset, data_offset in rids:
+        for page_type, page_offset, data_offset in data_locations:
             queried_data = []
             if page_type == "base":
                 for col in range(len(query_columns)):
@@ -137,7 +137,8 @@ class Query:
         # rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
         rid = self.table.index.locate(0, primary_key)[0]
         updated_values = []
-        page_type, cur_p_off, cur_d_off = rid
+        data_location = self.table.page_directory[rid]
+        page_type, cur_p_off, cur_d_off = data_location
         for col in range(len(columns)):
             if columns[col] is not None:
                 updated_values.append(columns[col])
@@ -183,13 +184,14 @@ class Query:
         # column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
         BASE_PAGE = self.table.base_page
         TAIL_PAGE = self.table.tail_page
-        all_keys_in_range = self.table.index.locate_range(start_range, end_range, aggregate_column_index)
+        all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
         # Consult with page directory
         # for i in range(len(all_keys_in_range)):
         #     all_keys_in_range[i] = self.table.page_directory[all_keys_in_range[i]]
-        
+
+        all_locations_in_range = [self.table.page_directory[all_keys_in_range[i]] for i in range(len(all_keys_in_range))]
         all_values = []
-        for key in all_keys_in_range:
+        for key in all_locations_in_range:
             page_type, p_off, d_off = key
             if page_type == "head":
                 all_values.append(unpack("!i", BASE_PAGE[p_off][aggregate_column_index].data[d_off * 4: d_off * 4 + 4])[0])
