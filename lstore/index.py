@@ -6,8 +6,8 @@ class Index:
 
     def __init__(self, table):
         # One index for each table. All our empty initially.
-        self.indices = [None] *  table.num_columns
-        pass
+        # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
+        self.indices = [{}] *  table.num_columns
 
     """
     # returns the location of all records with the given value on column "column"
@@ -15,14 +15,24 @@ class Index:
 
     def locate(self, column, value):
         # Receive value and column, then return RID
-        pass
+        if value not in self.indices[column]:
+            return None
+        return self.indices[column][value]
+        
 
     """
     # Returns the RIDs of all records with values in column "column" between "begin" and "end"
     """
 
     def locate_range(self, begin, end, column):
-        pass
+        # Generate all value in the range
+        all_rids_in_range = []
+        all_values = [i for i in range(begin, end + 1)]
+        for val in all_values:
+            if self.locate(column, val) is None:
+                continue
+            all_rids_in_range.extend(self.locate(column, val))
+        return all_rids_in_range
 
     """
     # optional: Create index on specific column

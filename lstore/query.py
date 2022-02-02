@@ -54,6 +54,12 @@ class Query:
         # Assign RID to the page directory
         rid = f"base-{page_id}+{offset}"
         self.table.page_directory[rid] = ("base", page_id, offset)
+        # Create an index to rids
+        for i in range(len(columns)):
+            if columns[i] not in self.table.index.indices[i]:
+                self.table.index.indices[i][columns[i]] = [rid]
+            else:
+                self.table.index.indices[i][columns[i]].append(rid)
         return
 
     """
@@ -70,16 +76,21 @@ class Query:
         BASE_PAGE = self.table.base_page
         TAIL_PAGE = self.table.tail_page
         # Example: record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
-        rids = []
-        # Find where the records with the key_value are
-        for p_off in range(len(BASE_PAGE)):
-            for d_off in range(BASE_PAGE[p_off][index_column].num_records):
-                value = unpack("!i", BASE_PAGE[p_off][index_column].data[d_off * 4: d_off * 4 + 4])[0]
-                if value == index_value:
-                    rids.append(self.table.page_directory[f"{BASE_PAGE[p_off][0].id}+{d_off}"])
+        # rids = []
+        # # Find where the records with the key_value are
+        # for p_off in range(len(BASE_PAGE)):
+        #     for d_off in range(BASE_PAGE[p_off][index_column].num_records):
+        #         value = unpack("!i", BASE_PAGE[p_off][index_column].data[d_off * 4: d_off * 4 + 4])[0]
+        #         if value == index_value:
+        #             rids.append(self.table.page_directory[f"{BASE_PAGE[p_off][0].id}+{d_off}"])
+        rids = self.table.index.locate(index_column, index_value)
 
-        if len(rids) == 0:
+        if rids is None:
             raise ValueError("Key does not exist in this table")
+
+        # Consult with page directory
+        for i in range(len(rids)):
+            rids[i] = self.table.page_directory[rids[i]]
 
         # Retrieve data of all columns from all row
         all_queried_records = []
@@ -112,20 +123,21 @@ class Query:
         page_offset, data_offset = -1, -1
 
         # Find where the records with the key_value are
-        for p_off in range(len(BASE_PAGE)):
-            for d_off in range(BASE_PAGE[p_off][0].num_records):
-                value = unpack("!i", BASE_PAGE[p_off][0].data[d_off * 4: d_off * 4 + 4])[0]
-                if value == primary_key:
-                    page_offset, data_offset = p_off, d_off
+        # for p_off in range(len(BASE_PAGE)):
+        #     for d_off in range(BASE_PAGE[p_off][0].num_records):
+        #         value = unpack("!i", BASE_PAGE[p_off][0].data[d_off * 4: d_off * 4 + 4])[0]
+        #         if value == primary_key:
+        #             page_offset, data_offset = p_off, d_off
 
-        # Return False if primary_key can't be found
-        if page_offset == -1 or data_offset == -1:
-            return False
+        # # Return False if primary_key can't be found
+        # if page_offset == -1 or data_offset == -1:
+        #     return False
 
-        # Get all the values and update it
-        rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
+        # # Get all the values and update it
+        # rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
+        rid = self.table.index.locate(0, primary_key)[0]
         updated_values = []
-        page_type, cur_p_off, cur_d_off = self.table.page_directory[rid]
+        page_type, cur_p_off, cur_d_off = rid
         for col in range(len(columns)):
             if columns[col] is not None:
                 updated_values.append(columns[col])
@@ -166,15 +178,23 @@ class Query:
     """
 
     def sum(self, start_range, end_range, aggregate_column_index) -> bool:
-        all_keys_in_range = [i for i in range(start_range, end_range + 1)]
-        # NOTE: if aggregate_index = 1, col_to_select = [0, 1, 0, 0, 0]
-        column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
+        # all_keys_in_range = [i for i in range(start_range, end_range + 1)]
+        # # NOTE: if aggregate_index = 1, col_to_select = [0, 1, 0, 0, 0]
+        # column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
+        BASE_PAGE = self.table.base_page
+        TAIL_PAGE = self.table.tail_page
+        all_keys_in_range = self.table.index.locate_range(start_range, end_range, aggregate_column_index)
+        # Consult with page directory
+        # for i in range(len(all_keys_in_range)):
+        #     all_keys_in_range[i] = self.table.page_directory[all_keys_in_range[i]]
+        
         all_values = []
         for key in all_keys_in_range:
-            try:
-                all_values.append(self.select(key, 0, column_to_select)[0].columns[0])
-            except ValueError:
-                continue
+            page_type, p_off, d_off = key
+            if page_type == "head":
+                all_values.append(unpack("!i", BASE_PAGE[p_off][aggregate_column_index].data[d_off * 4: d_off * 4 + 4])[0])
+            else:
+                all_values.append(unpack("!i", TAIL_PAGE[p_off][aggregate_column_index].data[d_off * 4: d_off * 4 + 4])[0])
         if len(all_values) == 0:
             return False
         return sum(all_values)
