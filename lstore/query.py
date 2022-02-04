@@ -32,7 +32,7 @@ class Query:
     # Returns False if insert fails for whatever reason
     """
 
-    def insert(self, *columns) -> None:
+    def insert(self, *columns) -> bool:
         # EXAMPLE: col-based = [Page1, Page2, Page3]
 
         schema_encoding = '0' * self.table.num_columns
@@ -60,7 +60,7 @@ class Query:
                 self.table.index.indices[i][columns[i]] = [rid]
             else:
                 self.table.index.indices[i][columns[i]].append(rid)
-        return
+        return True
 
     """
     # Read a record with specified key
@@ -135,7 +135,11 @@ class Query:
 
         # # Get all the values and update it
         # rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
-        rid = self.table.index.locate(0, primary_key)[0]
+        
+        rid = self.table.index.locate(0, primary_key)
+        if rid is None:
+            return False
+        rid = rid[0]
         updated_values = []
         data_location = self.table.page_directory[rid]
         page_type, cur_p_off, cur_d_off = data_location
