@@ -1,3 +1,4 @@
+import collections
 from lstore.table import Table, Record
 from lstore.index import Index
 from struct import unpack
@@ -55,11 +56,20 @@ class Query:
         rid = f"base-{page_id}+{offset}"
         self.table.page_directory[rid] = ("base", page_id, offset)
         # Create an index to rids
+        # old approach with {}
+        #for i in range(len(columns)):
+        #    if columns[i] not in self.table.index.indices[i]:
+        #        self.table.index.indices[i][columns[i]] = [rid]
+        #    else:
+        #        self.table.index.indices[i][columns[i]].append(rid)
+        
         for i in range(len(columns)):
-            if columns[i] not in self.table.index.indices[i]:
-                self.table.index.indices[i][columns[i]] = [rid]
+            if not self.table.index.btrees[i].has_key(columns[i]):
+                self.table.index.btrees[i].insert(columns[i], [rid])
             else:
-                self.table.index.indices[i][columns[i]].append(rid)
+                val = self.table.index.btrees[i].get(columns[i])
+                val.append(rid)
+
         return True
 
     """
