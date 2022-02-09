@@ -17,9 +17,7 @@ class Page:
             raise MemoryError("No more memory space left in this page")
         offset = self.num_records
         # Interger = 4 bytes, so break it down to four individual arrays
-        byte_data = pack("!i", value)
         for i in range(4):
-            self.data[(offset * 4) + i] = byte_data[i]
+            self.data[(offset * 4) + i] = value[i]
         self.num_records += 1
         return offset
-

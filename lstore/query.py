@@ -1,8 +1,8 @@
-import collections
-from lstore.table import Table, Record
-from lstore.index import Index
-from struct import unpack
+# from lstore.table import Record
+# from lstore.index import Index
+from struct import pack, unpack
 from copy import deepcopy
+import time
 
 class Query:
     """
@@ -14,7 +14,7 @@ class Query:
 
     def __init__(self, table):
         self.table = table
-        pass
+        self.rid_generator = 0
 
     """
     # internal Method
@@ -24,8 +24,15 @@ class Query:
     """
 
     def delete(self, primary_key):
+        base_rid = self.table.index.locate(0, primary_key)
+        if base_rid is None:
+            return False
+        base_rid = base_rid[0]
 
-        pass
+        base_page_range, base_page_offset, base_data_offset = self.table.page_directory[base_rid]
+
+        self.table.all_page_range[base_page_range].delete_record(base_page_offset, base_data_offset)
+        return
 
     """
     # Insert a record with specified columns
@@ -34,41 +41,28 @@ class Query:
     """
 
     def insert(self, *columns) -> bool:
-        # EXAMPLE: col-based = [Page1, Page2, Page3]
-
-        schema_encoding = '0' * self.table.num_columns
-        # TODO: Need to initialize start time, RID key.
-
-        ### Insert record
-        # Find which logical page is still available
-        page_id = -1
-        for p in range(len(self.table.base_page)):
-            if self.table.base_page[p][0].has_capacity():
-                page_id = p
-        if page_id == -1:
-            self.table.base_page.append(self.table.create_logical_page(self.table.num_columns, "base"))
-            page_id = len(self.table.base_page) - 1
-        # Find the available offset to write
-        offset = -1
-        for i in range(len(columns)):
-            offset = self.table.base_page[page_id][i].write(columns[i])
-        # Assign RID to the page directory
-        rid = f"base-{page_id}+{offset}"
-        self.table.page_directory[rid] = ("base", page_id, offset)
-        # Create an index to rids
-        # old approach with {}
-        #for i in range(len(columns)):
-        #    if columns[i] not in self.table.index.indices[i]:
-        #        self.table.index.indices[i][columns[i]] = [rid]
-        #    else:
-        #        self.table.index.indices[i][columns[i]].append(rid)
+        # Turn everything into bytes
+        schema_encoding = pack("!i", 0)
+        timestamp = pack("!i", int(time.time()))
+        indirection = pack("!i", 0)
+        rid = pack("!i", self.rid_generator)
         
+        # Insert record to page range
+        cur_pr_ind = self.table.get_current_page_range()
+        base_ind, base_offset = self.table.all_page_range[cur_pr_ind].insert_to_base(indirection, rid, timestamp, schema_encoding, columns)
+
+        # Map rid to the location of the record = (Page Range Index, Base Page Index, Base Page Offset)
+        self.table.page_directory[self.rid_generator] = (cur_pr_ind, base_ind, base_offset)
+        
+        # Create an index for this new rid
         for i in range(len(columns)):
             if not self.table.index.btrees[i].has_key(columns[i]):
-                self.table.index.btrees[i].insert(columns[i], [rid])
+                self.table.index.btrees[i].insert(columns[i], [self.rid_generator])
             else:
                 val = self.table.index.btrees[i].get(columns[i])
-                val.append(rid)
+                val.append(self.rid_generator)
+
+        self.rid_generator += 1
 
         return True
 
@@ -83,16 +77,6 @@ class Query:
     """
 
     def select(self, index_value, index_column, query_columns):
-        BASE_PAGE = self.table.base_page
-        TAIL_PAGE = self.table.tail_page
-        # Example: record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
-        # rids = []
-        # # Find where the records with the key_value are
-        # for p_off in range(len(BASE_PAGE)):
-        #     for d_off in range(BASE_PAGE[p_off][index_column].num_records):
-        #         value = unpack("!i", BASE_PAGE[p_off][index_column].data[d_off * 4: d_off * 4 + 4])[0]
-        #         if value == index_value:
-        #             rids.append(self.table.page_directory[f"{BASE_PAGE[p_off][0].id}+{d_off}"])
         rids = deepcopy(self.table.index.locate(index_column, index_value))
 
         if rids is None:
@@ -104,20 +88,8 @@ class Query:
 
         # Retrieve data of all columns from all row
         all_queried_records = []
-        for page_type, page_offset, data_offset in data_locations:
-            queried_data = []
-            if page_type == "base":
-                for col in range(len(query_columns)):
-                    if query_columns[col] == 1:
-                        value = unpack("!i", BASE_PAGE[page_offset][col].data[data_offset * 4: data_offset * 4 + 4])[0]
-                        queried_data.append(value)
-            else:
-                for col in range(len(query_columns)):
-                    if query_columns[col] == 1:
-                        value = unpack("!i", TAIL_PAGE[page_offset][col].data[data_offset * 4: data_offset * 4 + 4])[0]
-                        queried_data.append(value)
-            all_queried_records.append(Record(f"{page_type}-{page_offset}+{data_offset}",
-                                              queried_data[0], queried_data))
+        for page_range, page_offset, data_offset in data_locations:
+            all_queried_records.append(self.table.all_page_range[page_range].retrieve_record(page_offset, data_offset, query_columns))
         return all_queried_records
 
     """
@@ -128,59 +100,22 @@ class Query:
 
     def update(self, primary_key, *columns) -> bool:
         # Example: record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
-        BASE_PAGE = self.table.base_page
-        TAIL_PAGE = self.table.tail_page
-        page_offset, data_offset = -1, -1
-
-        # Find where the records with the key_value are
-        # for p_off in range(len(BASE_PAGE)):
-        #     for d_off in range(BASE_PAGE[p_off][0].num_records):
-        #         value = unpack("!i", BASE_PAGE[p_off][0].data[d_off * 4: d_off * 4 + 4])[0]
-        #         if value == primary_key:
-        #             page_offset, data_offset = p_off, d_off
-
-        # # Return False if primary_key can't be found
-        # if page_offset == -1 or data_offset == -1:
-        #     return False
-
-        # # Get all the values and update it
-        # rid = f"{BASE_PAGE[page_offset][0].id}+{data_offset}"
-        
-        rid = self.table.index.locate(0, primary_key)
-        if rid is None:
+        base_rid = self.table.index.locate(0, primary_key)
+        if base_rid is None:
             return False
-        rid = rid[0]
-        updated_values = []
-        data_location = self.table.page_directory[rid]
-        page_type, cur_p_off, cur_d_off = data_location
-        for col in range(len(columns)):
-            if columns[col] is not None:
-                updated_values.append(columns[col])
-            else:
-                if page_type == "base":
-                    updated_values.append(
-                        unpack("!i", BASE_PAGE[cur_p_off][col].data[cur_d_off * 4: cur_d_off * 4 + 4])[0])
-                else:
-                    updated_values.append(
-                        unpack("!i", TAIL_PAGE[cur_p_off][col].data[cur_d_off * 4: cur_d_off * 4 + 4])[0])
+        base_rid = base_rid[0]
 
-        # Append it to the tail page
-        new_p_off = -1
-        new_d_off = -1
-        for p in range(len(TAIL_PAGE)):
-            if TAIL_PAGE[p][0].has_capacity():
-                new_p_off = p
-                for col in range(len(updated_values)):
-                    new_d_off = TAIL_PAGE[p][col].write(updated_values[col])
-        # Ran out of pages, have to create new one
-        if new_p_off == -1 or new_d_off == -1:
-            self.table.tail_page.append(self.table.create_logical_page(self.table.num_columns, "tail"))
-            new_p_off = len(self.table.tail_page) - 1
-            for col in range(len(updated_values)):
-                new_d_off = TAIL_PAGE[new_p_off][col].write(updated_values[col])
+        base_page_range, base_page_offset, base_data_offset = self.table.page_directory[base_rid]
 
-        # Update RID
-        self.table.page_directory[rid] = ("tail", new_p_off, new_d_off)
+        column_encoded = ['0' if col is None else '1' for col in columns]
+        schema_encoding = pack("!i", int(''.join(column_encoded)))
+        timestamp = pack("!i", int(time.time()))
+        indirection = pack("!i", base_rid)
+        rid = pack("!i", self.rid_generator)
+
+        tail_page_offset, tail_data_offset = self.table.all_page_range[base_page_range].update_record(indirection, rid, timestamp, schema_encoding, columns)
+        self.table.all_page_range[base_page_range].merge_tail_with_base((base_page_offset, base_data_offset), (tail_page_offset, tail_data_offset))
+
         return True
 
     """
@@ -195,22 +130,14 @@ class Query:
     def sum(self, start_range, end_range, aggregate_column_index) -> bool:
         # all_keys_in_range = [i for i in range(start_range, end_range + 1)]
         # # NOTE: if aggregate_index = 1, col_to_select = [0, 1, 0, 0, 0]
-        # column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
-        BASE_PAGE = self.table.base_page
-        TAIL_PAGE = self.table.tail_page
+        column_to_select = [0 if i != aggregate_column_index else 1 for i in range(self.table.num_columns)]
         all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
-        # Consult with page directory
-        # for i in range(len(all_keys_in_range)):
-        #     all_keys_in_range[i] = self.table.page_directory[all_keys_in_range[i]]
 
         all_locations_in_range = [self.table.page_directory[all_keys_in_range[i]] for i in range(len(all_keys_in_range))]
         all_values = []
-        for key in all_locations_in_range:
-            page_type, p_off, d_off = key
-            if page_type == "head":
-                all_values.append(unpack("!i", BASE_PAGE[p_off][aggregate_column_index].data[d_off * 4: d_off * 4 + 4])[0])
-            else:
-                all_values.append(unpack("!i", TAIL_PAGE[p_off][aggregate_column_index].data[d_off * 4: d_off * 4 + 4])[0])
+        for location in all_locations_in_range:
+            page_range, page_offset, data_offset = location
+            all_values.append(self.table.all_page_range[page_range].retrieve_record(page_offset, data_offset, column_to_select).columns[0])
         if len(all_values) == 0:
             return False
         return sum(all_values)
