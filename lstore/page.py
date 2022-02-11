@@ -1,25 +1,22 @@
-from struct import pack
+from lstore.config import *
+from math import *
+from datetime import *
+import time
+import struct
 
 class Page:
-
-    def __init__(self, id):
-        self.id = id
+    def __init__(self, column_num):
         self.num_records = 0
-        # One page can contain 1024 records
-        self.data = bytearray(4096)
+        self.column_num = column_num
+        self.data = bytearray(PAGE_SIZE)
 
-    def has_capacity(self) -> bool:
-        # Let's assume that each record is 4 bytes
-        return (4096 - (self.num_records * 4)) > 0
+    def write(self, value, row) -> bool:
+        if row > ENTRIES_PER_PAGE:
+            return False
+        else:
+            self.data[row * PAGE_RECORD_SIZE:(row * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)] = value.to_bytes(8, 'big')
+            self.num_records += 1
+            return True
 
-    def write(self, value):
-        if self.has_capacity() <= 0:
-            raise MemoryError("No more memory space left in this page")
-        offset = self.num_records
-        # Interger = 4 bytes, so break it down to four individual arrays
-        byte_data = pack("!i", value)
-        for i in range(4):
-            self.data[(offset * 4) + i] = byte_data[i]
-        self.num_records += 1
-        return offset
-
+    def read(self, row) -> int:
+        return int.from_bytes(self.data[row * PAGE_RECORD_SIZE:(row * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)], "big")
