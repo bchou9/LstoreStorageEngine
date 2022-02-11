@@ -5,6 +5,7 @@ SCHEMA_ENCODING_COLUMN = 3
 from lstore.page import *
 from lstore.config import *
 from lstore.record import *
+from lstore.index import Index
 import math
 
 class BasePage:
@@ -54,6 +55,7 @@ class Table:
         self.num_columns = num_columns
         self.num_records = 0
         self.num_base_records = 0
+        self.index = Index(self)
         self.page_directory = {}
         self.page_ranges = []
         self.page_ranges.append(PageRange(num_columns, key, 0))
