@@ -1,3 +1,7 @@
+INDIRECTION = 0
+RID_COLUMN = 1
+SCHEMA_ENCODING_COLUMN = 3
+
 from lstore.page import *
 from lstore.config import *
 from lstore.record import *
