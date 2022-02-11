@@ -218,5 +218,5 @@ class PageRange:
         return
 
     def delete_record(self, base_page, data_offset):
-        self.base_page[base_page].delete(data_offset)
+        self.base_page[base_page].delete_data(data_offset)
         return
