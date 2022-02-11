@@ -21,7 +21,13 @@ class Query:
             return False
 
     def insert(self, *columns):
+        if self.table.index.locate(0, columns[0]) is not None:
+            return False
+            
         if len(list(columns)) == self.table.num_columns:
+            for col in columns:
+                if col is None:
+                    return False
             new_rid = self.table.new_base_rid()
             for i in range(len(columns)):
                 if not self.table.index.btrees[i].has_key(columns[i]):
@@ -57,6 +63,9 @@ class Query:
             return False
 
     def update(self, key, *columns):
+        if self.table.index.locate(0, key) is None:
+            return False
+
         valid_rid = self.table.index.locate(0, key)[0]
 
         if len(list(columns)) == self.table.num_columns or list(columns)[0] == None or valid_rid != None:
