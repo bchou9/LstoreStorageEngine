@@ -66,18 +66,15 @@ class Table:
     def new_base_rid(self) -> int:
         rid = self.num_records
         self.num_records += 1
-        relative_rid = self.num_base_records
 
         if math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE) > len(self.page_ranges) - 1:
             new_page_range = PageRange(self.num_columns, self.key, len(self.page_ranges))
             self.page_ranges.append(new_page_range)
 
-        base_page_index = math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE)
-        physical_page_index = self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE
         self.page_directory[rid] = {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
-            'base_page': base_page_index,
-            'page_index': physical_page_index,
+            'base_page': math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE),
+            'page_index': self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE,
             'deleted': False,
             'is_base_record': True
         }
