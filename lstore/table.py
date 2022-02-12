@@ -68,8 +68,7 @@ class Table:
         self.num_records += 1
 
         if math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE) > len(self.page_ranges) - 1:
-            new_page_range = PageRange(self.num_columns, self.key, len(self.page_ranges))
-            self.page_ranges.append(new_page_range)
+            self.page_ranges.append(PageRange(self.num_columns, self.key, len(self.page_ranges)))
 
         self.page_directory[rid] = {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
