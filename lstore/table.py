@@ -69,7 +69,8 @@ class Table:
         relative_rid = self.num_base_records
 
         if math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE) > len(self.page_ranges) - 1:
-            self.create_new_page_range()
+            new_page_range = PageRange(self.num_columns, self.key, len(self.page_ranges))
+            self.page_ranges.append(new_page_range)
 
         base_page_index = math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE)
         physical_page_index = self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE
@@ -83,21 +84,18 @@ class Table:
         self.num_base_records += 1
         return rid
 
-    def create_new_page_range(self) -> int:
-        new_page_range = PageRange(self.num_columns, self.key, len(self.page_ranges))
-        self.page_ranges.append(new_page_range)
-        return new_page_range.key
-
     def write_new_record(self, record: Record, rid: int) -> bool:
         record_info = self.page_directory.get(rid)
-        for i in range(len(record.all_columns)):
-            self \
-                .page_ranges[record_info.get('page_range')] \
-                .base_pages[record_info.get('base_page')] \
-                .columns_list[i] \
-                .write(record.all_columns[i], record_info.get('page_index'))
-
-        return True
+        if(record_info != None):
+            for i in range(len(record.all_columns)):
+                self \
+                    .page_ranges[record_info.get('page_range')] \
+                    .base_pages[record_info.get('base_page')] \
+                    .columns_list[i] \
+                    .write(record.all_columns[i], record_info.get('page_index'))
+            return True
+        else:
+            return False
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
         rid_info = self.page_directory.get(rid)
@@ -160,24 +158,24 @@ class Table:
         user_cols = all_entries[KEY_COLUMN: ]
         schema_encode = all_entries[SCHEMA_ENCODING_COLUMN]
 
-        if not schema_encode:
-            return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
-        else:
+        if schema_encode:
             column_update_indices = []
             for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
                 if schema_encode & (1 << i - META_COLUMN_COUNT) > 0:
                     column_update_indices.append(i)
-            ind_dict = self.page_directory.get(self\
-                                               .page_ranges[pg]\
-                                               .base_pages[bs]\
-                                               .columns_list[INDIRECTION]\
+            ind_dict = self.page_directory.get(self \
+                                               .page_ranges[pg] \
+                                               .base_pages[bs] \
+                                               .columns_list[INDIRECTION] \
                                                .read(pp_index))
             for index in column_update_indices:
-                user_cols[index - META_COLUMN_COUNT] = self\
-                    .page_ranges[pg]\
-                    .tail_pages[ind_dict.get('tail_page')]\
-                    .columns_list[index]\
+                user_cols[index - META_COLUMN_COUNT] = self \
+                    .page_ranges[pg] \
+                    .tail_pages[ind_dict.get('tail_page')] \
+                    .columns_list[index] \
                     .read(ind_dict.get('page_index'))
+        else:
+            return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
 
         return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
 

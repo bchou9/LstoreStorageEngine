@@ -51,10 +51,10 @@ class Query:
                 selected_record = self.table.read_record(rid)
                 if selected_record != False:
                     for i in range(len(query_columns)):
-                        if query_columns[i] != 0:
-                            continue
-                        else:
+                        if query_columns[i] == 0:
                             selected_record.user_data[i] = None
+                        else:
+                            continue
                     record_return_list.append(selected_record)
                 else:
                     return False
