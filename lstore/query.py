@@ -43,7 +43,7 @@ class Query:
         if column < self.table.num_columns + 1 \
                 or column > -1 \
                 or len(query_columns) == self.table.num_columns \
-                or self.table.record_does_exist(key=key) != None:
+                or self.table.record_does_exist(key) != None:
             # if 0, read from base page, otherwise it is from tail if the record exists
             rids = deepcopy(self.table.index.locate(column, key))
             record_return_list = []
