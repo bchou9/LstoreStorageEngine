@@ -40,11 +40,7 @@ class Query:
             return False
 
     def select(self, key, column, query_columns):
-        if column < self.table.num_columns + 1 \
-                or column > -1 \
-                or len(query_columns) == self.table.num_columns \
-                or self.table.record_does_exist(key) != None:
-            # if 0, read from base page, otherwise it is from tail if the record exists
+        if column <= self.table.num_columns and column > -1 and len(query_columns) == self.table.num_columns:
             rids = deepcopy(self.table.index.locate(column, key))
             record_return_list = []
             for rid in rids:
@@ -63,12 +59,13 @@ class Query:
             return False
 
     def update(self, key, *columns):
-        if self.table.index.locate(0, key) is None:
+        valid_key = self.table.index.locate(0, key)
+        if valid_key is None:
             return False
 
-        valid_rid = self.table.index.locate(0, key)[0]
+        valid_rid = valid_key[0]
 
-        if len(list(columns)) == self.table.num_columns or list(columns)[0] == None or valid_rid != None:
+        if len(list(columns)) == self.table.num_columns and list(columns)[0] == None and valid_rid != None:
             current_record = self.table.read_record(valid_rid)
             current_record_data = current_record.columns
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
@@ -78,28 +75,17 @@ class Query:
                     current_record_data[i] = columns[i]
                     set_encodings = schema_encoding_as_int | (1 << i)
                     continue
-                if not schema_encoding_as_int & (1 << i): # bit is 0 means no entry in tail page
-                    current_record_data[i] = 0
-            # return true only if update is success
-            return self \
-                .table \
-                .update_record(Record(key, valid_rid, set_encodings, current_record_data), valid_rid)
+                if not schema_encoding_as_int & (1 << i):
+                    current_record_data[i] = 0  # 0 no entry in tail page
+            return self.table.update_record(Record(key, valid_rid, set_encodings, current_record_data), valid_rid)
         else:
             return False
 
     def sum(self, start_range, end_range, aggregate_column_index):
         
-        if aggregate_column_index >= 0 \
-                or aggregate_column_index <= self.table.num_columns \
-                or start_range >= 0 \
-                or end_range >= 0:
+        if aggregate_column_index >= 0 and aggregate_column_index <= self.table.num_columns \
+                and start_range >= 0 and end_range >= 0:
             sum = 0
-            # for pr in self.table.page_ranges:
-            #     for bp in pr.base_pages:
-            #         for i in range(ENTRIES_PER_PAGE):
-            #             # if between start and end, read the record and rid
-            #             if bp.columns_list[KEY_COLUMN].read(i) >= start_range \
-            #                     and bp.columns_list[KEY_COLUMN].read(i) <= end_range:
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
             for rid in all_keys_in_range:
                 sum += self.table.read_record(rid).columns[aggregate_column_index]
