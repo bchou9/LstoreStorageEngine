@@ -14,7 +14,8 @@ class Page:
         if row > ENTRIES_PER_PAGE:
             return False
         else:
-            self.data[row * PAGE_RECORD_SIZE:(row * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)] = value.to_bytes(DATA_SIZE, 'big')
+            rowByteAddr = row * PAGE_RECORD_SIZE
+            self.data[rowByteAddr:(rowByteAddr + PAGE_RECORD_SIZE)] = value.to_bytes(PAGE_RECORD_SIZE, "big")
             self.num_records += 1
             return True
 

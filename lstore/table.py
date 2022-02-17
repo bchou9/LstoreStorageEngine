@@ -95,13 +95,6 @@ class Table:
         else:
             return False
 
-    def prtAllCols(self, pr, bp, col, row) -> bool:
-        allCol = []
-        for i in range(col):
-            allCol[i] = self.page_ranges[pr].base_pages[bp].columns_list[i].read(row)
-        print('ZZ orig0:', allCol)
-        return True
-
     def update_record(self, updated_record: Record, rid: int) -> bool:
         rid_info = self.page_directory.get(rid)
         pr = rid_info.get('page_range')
@@ -123,18 +116,14 @@ class Table:
             'is_base_record': False
         }
 
-        base_pg = rid_info.get('base_page')  # ZZ get original INDIR data
+        base_pg = rid_info.get('base_page')  # get original INDIR data
         pp_index = rid_info.get('page_index')
         updated_record.all_columns[INDIRECTION] = phyPGread(self, pr, base_pg, INDIRECTION, pp_index)
 
         updated_record.all_columns[RID_COLUMN] = new_update_rid
 
-        # ZZ new_rid_dict = self.page_directory.get(new_update_rid)
-
         for i in range(len(updated_record.all_columns)):
             phyPGwrite4tailPG(updated_record.all_columns[i], self, pr, tail_pg, i, pg_idx)
-
-        print('ZZ update tail_P:', pr, tail_pg, pg_idx, updated_record.all_columns)
 
         t1 = phyPGwrite(new_update_rid, self, pr, base_pg, INDIRECTION, pp_index)
         t2 = phyPGwrite(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], self, pr, base_pg, SCHEMA_ENCODING_COLUMN, pp_index)

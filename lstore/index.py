@@ -7,7 +7,6 @@ Indices are usually B-Trees, but other data structures can be used as well.
 from BTrees.OOBTree import OOBTree
 
 class Index:
-
     def __init__(self, table):
         # One index for each table. All our empty initially.
         # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
@@ -17,7 +16,6 @@ class Index:
     """
     # returns the location of all records with the given value on column "column"
     """
-
     def locate(self, column, value):
         # old approach with {}
         # Receive value and column, then return RID
@@ -33,7 +31,6 @@ class Index:
     """
     # Returns the RIDs of all records with values in column "column" between "begin" and "end"
     """
-
     def locate_range(self, begin, end, column):
         # Generate all value in the range
 
@@ -56,13 +53,11 @@ class Index:
     """
     # optional: Create index on specific column
     """
-
     def create_index(self, column_number):
         pass
 
     """
     # optional: Drop index of specific column
     """
-
     def drop_index(self, column_number):
         pass
