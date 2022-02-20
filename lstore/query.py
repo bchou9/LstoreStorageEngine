@@ -14,6 +14,8 @@ class Query:
 
     def delete(self, key):
         rid = self.table.index.locate(0, key)[0]
+        selected_record = self.table.read_record(rid)
+        self.table.index.delete(selected_record.columns)
         if rid != None:
             self.table.page_directory[rid]["deleted"] = True
             return True
@@ -64,6 +66,9 @@ class Query:
             return False
 
         valid_rid = valid_key[0]
+
+        selected_record = self.table.read_record(valid_rid)
+        self.table.index.update(key, selected_record.columns, columns)
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] == None and valid_rid != None:
             current_record = self.table.read_record(valid_rid)

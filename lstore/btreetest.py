@@ -1,6 +1,6 @@
-from BTrees.OOBTree import OOBTree
+from BTrees.IOBTree import IOBTree
 
-btree = OOBTree()
+btree = IOBTree()
 
 btree.insert(1,[2])
 btree.insert(2,[4])
@@ -11,12 +11,25 @@ val = btree.get(1)
 val.append(123)
 
 
-keys = btree.values(min=2, max=4)
+#keys = btree.values(min=2, max=4)
+keys = btree.keys()
 vals = []
-print(keys)
 for k in keys:
-    print(k[0])
+    print(k)
     #vals.append(btree.get(k))
+
+#values = btree.get(1)
+values = btree.values()
+for v in values:
+    print(v)
+
+#print(btree.pop(1))
+btree.__delitem__(2)
+
+for k in keys:
+    print(k)
+
+#print(btree.__len__())
 
 #print(vals)
 
