@@ -53,10 +53,11 @@ class Table:
     :param key: int                 Int key associated with  table
     """
 
-    def __init__(self, name, num_columns, key):
+    def __init__(self, name, num_columns, key, db_pool):
         self.name = name
         self.key = key
         self.num_columns = num_columns
+        self.db_pool = db_pool
         self.num_records = 0
         self.num_base_records = 0
         self.index = Index(self)
@@ -84,9 +85,79 @@ class Table:
         self.num_base_records += 1
         return rid
 
+    def save_page_range(self, page_obj, file_desp):
+        # Write all the base pages
+        for b_pg in range(BASE_PAGE_COUNT):
+            for col in range(self.num_columns + META_COLUMN_COUNT):
+                file_desp.write(page_obj.base_pages[b_pg].columns_list[col].data)
+                # Remove Data
+                page_obj.base_pages[b_pg].columns_list[col].data = None
+        # Write all the tail pages
+        for t_pg in range(len(page_obj.tail_pages)):
+            for col in range(self.num_columns + META_COLUMN_COUNT):
+                file_desp.write(page_obj.tail_pages[t_pg].columns_list[col].data)
+                # Remove Data
+                page_obj.tail_pages[t_pg].columns_list[col].data = None
+        file_desp.close()
+        return
+
+    def load_page_range(self, page_obj, file_desp):
+        # Number of tail pages = (Total size / page size) - base pages
+        # Read all the base pages back
+        for b_pg in range(BASE_PAGE_COUNT):
+            for col in range(self.num_columns + META_COLUMN_COUNT):
+                page_obj.base_pages[b_pg].columns_list[col].data = bytearray(file_desp.read(PAGE_SIZE))
+        # Read all the tail pages back
+        for t_pg in range(len(page_obj.tail_pages)):
+            for col in range(self.num_columns + META_COLUMN_COUNT):
+                page_obj.tail_pages[t_pg].columns_list[col].data = bytearray(file_desp.read(PAGE_SIZE))
+        return page_obj
+    
+    """
+    # Load a page if it is not already in the bufferpool and
+    # drop the LRU (Least Recently Used) page by replacing the space with None
+    # - If page is already in the pool, move it to the front of the ordered dict
+    #   to indicate that it is the MRU (most recently used)
+    """
+    def load_if_not_in_pool(self, record_info):
+        # Check if page range is in the bufferpool
+        page_loc = (self.name, record_info.get('page_range'))
+        if page_loc in self.db_pool:
+            # If it is in the pool, move to the end (signify MRU)
+            self.db_pool.move_to_end(page_loc)
+        else:
+            # If the pool doesn't have any more space
+            if len(self.db_pool) >= MAX_POOL_SIZE:
+                # Pop the least recently used item
+                lru, _ = self.db_pool.popitem(last=False)
+                # Save it to persistent data
+                s_tn, s_pr = lru
+                save_file = open(f"{s_tn}-{s_pr}.pr", "wb+")
+                # dump(self.page_ranges[s_pr], save_file)
+                self.save_page_range(self.page_ranges[s_pr], save_file)
+                # Try to load page range if page existed
+                try:
+                    l_tn, l_pr = page_loc
+                    load_file = open(f"{l_tn}-{l_pr}.pr", "rb")
+                    # page_obj = load(load_file)
+                    # self.page_ranges[l_pr] = page_obj
+                    self.page_ranges[l_pr] = self.load_page_range(self.page_ranges[l_pr], load_file)
+                except FileNotFoundError:
+                    # It's a new page, already in the pool, don't do anything
+                    pass
+                # Add to the bufferpool
+                self.db_pool[page_loc] = time()
+            else:
+                # If the pool still has some space, just add to it
+                self.db_pool[page_loc] = time()
+        
+        return True
+
     def write_new_record(self, record: Record, rid: int) -> bool:
         record_info = self.page_directory.get(rid)
-        if (record_info != None):
+        if record_info is not None:
+            # Load the page to write if not already in the bufferpool
+            self.load_if_not_in_pool(record_info)
             for i in range(len(record.all_columns)):
                 phyPGwrite(record.all_columns[i], self, record_info.get('page_range'), \
                     record_info.get('base_page'), i, record_info.get('page_index'))
@@ -97,6 +168,9 @@ class Table:
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
         rid_info = self.page_directory.get(rid)
+
+        # Load the page to update if not already in the bufferpool
+        self.load_if_not_in_pool(rid_info)
         pr = rid_info.get('page_range')
 
         relative_rid = self.page_ranges[pr].num_tail_records
@@ -131,6 +205,8 @@ class Table:
 
     def read_record(self, rid) -> Record:
         record_info = self.page_directory.get(rid)
+        # Load the page to read if not already in the bufferpool
+        self.load_if_not_in_pool(record_info)
         all_entries = []
         pr = record_info.get("page_range")
         basePG = record_info.get("base_page")
@@ -151,7 +227,5 @@ class Table:
 
             for index in column_update_indices:
                 user_cols[index - META_COLUMN_COUNT] = phyPGread4tailPG(self, pr, ind_dict.get('tail_page'), index, ind_dict.get('page_index'))
-        else:
-            return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
 
         return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
