@@ -10,6 +10,8 @@ import math
 
 phyPGread        = lambda s, p, b, x, r: (s.page_ranges[p].base_pages[b].columns_list[x].read(r))
 phyPGread4tailPG = lambda s, p, t, x, r: (s.page_ranges[p].tail_pages[t].columns_list[x].read(r))
+phyPGwrite        = lambda d, s, p, b, x, r: (s.page_ranges[p].base_pages[b].columns_list[x].write(d, r))
+phyPGwrite4tailPG = lambda d, s, p, t, x, r: (s.page_ranges[p].tail_pages[t].columns_list[x].write(d, r))
 
 class BasePage:
     def __init__(self, num_columns: int, parent_key: int, bp_key: int):
@@ -78,7 +80,7 @@ class Table:
         self.page_directory[rid] = {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
             'base_page': math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE),
-            'page_index': self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE,
+            'page_index': self.num_base_records % ENTRIES_PER_PAGE,
             'deleted': False,
             'is_base_record': True
         }
