@@ -61,6 +61,8 @@ for key in records:
         records[key][i] = value
         query.update(key, *updated_columns)
         record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
+        print(updated_columns)
+        print(record.columns)
         error = False
         for j, column in enumerate(record.columns):
             if column != records[key][j]:

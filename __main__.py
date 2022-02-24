@@ -48,8 +48,10 @@ agg_time_1 = process_time()
 print("Aggregate 10k of 100 record batch took:\t", agg_time_1 - agg_time_0)
 
 # Measuring Delete Performance
+print(grades_table.index.len())
 delete_time_0 = process_time()
 for i in range(0, 10000):
     query.delete(906659671 + i)
 delete_time_1 = process_time()
+print(grades_table.index.len())
 print("Deleting 10k records took:  \t\t\t", delete_time_1 - delete_time_0)
