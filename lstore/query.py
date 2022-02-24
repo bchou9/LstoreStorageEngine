@@ -16,7 +16,7 @@ class Query:
             record = self.table.read_record(rid)
             for i in range(len(record.columns)):
                 if self.table.index.indices[i] != None:
-                    self.table.index.get_index_for_column(i).delete(record.columns[i], rid)
+                    self.table.index.get_index_for_column(i).IIIDelete(record.columns[i], rid)
             self.table.page_directory[rid]["deleted"] = True
             return True
         else:
@@ -29,7 +29,7 @@ class Query:
         else:
             for i in range(len(list(columns))):
                 if self.table.index.get_index_for_column(i):
-                    self.table.index.get_index_for_column(i).insert(list(columns)[i], new_rid)
+                    self.table.index.get_index_for_column(i).IIIInsert(list(columns)[i], new_rid)
             return True
 
     def select(self, key, column, query_columns):
@@ -76,6 +76,7 @@ class Query:
         for i in range(len(list(columns))):
             if list(columns)[i]:
                 if self.table.index.get_index_for_column(i):
+                    #ZZ TODO update issue to FIX
                     self.table.index.get_index_for_column(i).update(list(columns)[i], current_record.columns[i], current_record.meta_data[RID_COLUMN])
         return self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
 

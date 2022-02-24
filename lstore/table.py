@@ -354,16 +354,16 @@ class Table:
         return Record(all_entries[KEY_COLUMN], self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")), rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
     def record_does_exist(self, key):
-        if self.index.get_index_for_column(0).get(key) is None:
+        if self.index.get_index_for_column(0).IIIGet(key) is None:
             return None
-        if not self.page_directory[self.index.get_index_for_column(0).get(key)[0]]["deleted"]:
-            return self.index.get_index_for_column(0).get(key)[0]
+        if not self.page_directory[self.index.get_index_for_column(0).IIIGet(key)[0]]["deleted"]:
+            return self.index.get_index_for_column(0).IIIGet(key)[0]
         else:
             return None
 
     def records_with_rid(self, column, key):
         if self.index.get_index_for_column(column) is not None:
-            return self.index.get_index_for_column(column).get(key)
+            return self.index.get_index_for_column(column).IIIGet(key)
         else:
             rids_with_value = []
             for kk in self.page_directory:
