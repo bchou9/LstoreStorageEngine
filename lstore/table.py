@@ -1,233 +1,377 @@
-INDIRECTION = 0
-RID_COLUMN = 1
-SCHEMA_ENCODING_COLUMN = 3
-
-from lstore.page import *
+from lstore.index import Index
+from lstore.bufferpool import *
 from lstore.config import *
 from lstore.record import *
-from lstore.index import Index
+from lstore.page import *
+import threading
+import pickle
 import math
-
-phyPGread        = lambda s, p, b, x, r: (s.page_ranges[p].base_pages[b].columns_list[x].read(r))
-phyPGread4tailPG = lambda s, p, t, x, r: (s.page_ranges[p].tail_pages[t].columns_list[x].read(r))
-phyPGwrite        = lambda d, s, p, b, x, r: (s.page_ranges[p].base_pages[b].columns_list[x].write(d, r))
-phyPGwrite4tailPG = lambda d, s, p, t, x, r: (s.page_ranges[p].tail_pages[t].columns_list[x].write(d, r))
-
-class BasePage:
-    def __init__(self, num_columns: int, parent_key: int, bp_key: int):
-        self.columns_list = []
-        for i in range(num_columns + META_COLUMN_COUNT):
-            self.columns_list.append(Page(i))
-        self.pr_key = parent_key
-        self.key = bp_key
-
-class TailPage:
-    def __init__(self, num_columns: int, key: int):
-        self.key = key
-        self.columns_list = []
-        for i in range(num_columns + META_COLUMN_COUNT):
-            self.columns_list.append(Page(i))
+import os
 
 class PageRange:
+    """
+    :param num_columns: int        Number of data columns in the PageRange
+    :param parent_key: int         Integer key of the parent Table
+    :param pr_key: int             Integer key of the PageRange as it is mapped in the parent Table list
+    """
     def __init__(self, num_columns: int, parent_key: int, pr_key: int):
-        self.table_key = parent_key  # not used for milestone 1
         self.num_columns = num_columns
+        self.table_key = parent_key
         self.key = pr_key
+        self.num_tail_pages = 0
         self.num_tail_records = 0
-        self.base_pages = []
-        self.tail_pages = []
-
-        for i in range(BASE_PAGE_COUNT):
-            self.base_pages.append(BasePage(num_columns, pr_key, i))
-        self.tail_pages.append(TailPage(num_columns, 0))
-
-    def create_new_tail_page(self):
-        self.tail_pages.append(TailPage(self.num_columns, len(self.tail_pages)))
 
 class Table:
     """
-    :param name: string             table name
-    :param num_columns: int         Num of data col
-    :param page_directory: dict     Map of 'RID' to  record
-    :param book: list               List of Page_range objs
-    :param num_records: int         no of records in table
-    :param num_columns: dict        dict of names associated with cols according the col's key
-    :param key: int                 Int key associated with  table
+    :param name: string             Name of the Table
+    :param num_columns: int         Number of data columns in the Table
+    :param key: int                 Integer key of the Table as it is mapped in the parent Database
+    :param path: str                File path of the Table
+    :param bufferpool: Bufferpool   Active Bufferpool for the Database
     """
-
-    def __init__(self, name, num_columns, key, db_pool):
+    def __init__(self, name: str, num_columns: int, key: int, path: str = None, bufferpool: Bufferpool = None,
+                 is_new=True):
         self.name = name
-        self.key = key
         self.num_columns = num_columns
-        self.db_pool = db_pool
+        self.key = key
+        self.table_path = path
+        self.bufferpool = bufferpool
         self.num_records = 0
         self.num_base_records = 0
+        self.num_tail_records = 0
         self.index = Index(self)
-        self.page_directory = {}
+        self.page_range_data = {}
         self.page_ranges = []
         self.page_ranges.append(PageRange(num_columns, key, 0))
+        self.num_page_ranges = 0
+        self.page_directory = {}
+        if is_new:
+            self._allocate_page_range_to_disk()
+        self.record_lock = threading.Lock()
+        self.column_names = {
+            0: 'Indirection',
+            1: 'RID',
+            2: 'Base_RID',
+            3: 'Timestamp',
+            4: 'Schema'
+        }
+        self.index.create_default_primary_index()
+
+    def _allocate_page_range_to_disk(self):
+        if os.path.isdir(f"{self.table_path}/page_range_{self.num_page_ranges}"):
+            return false
+        else:
+            os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}")
+            for i in range(BASE_PAGE_COUNT):
+                base_page_file = open(f"{self.table_path}/page_range_{self.num_page_ranges}/base_page_{i}.bin", "wb")
+                for j in range(self.num_columns+META_COLUMN_COUNT):
+                    base_page_file.write(bytearray(PAGE_SIZE))
+                base_page_file.close()
+            os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages")
+
+            self.page_range_data[self.num_page_ranges] = {
+                "tail_page_count": 0,
+                "num_tail_records": 0,
+                "num_updates": 0,
+                "path_to_tail_pages": f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages"
+            }
+            self._allocate_new_tail_page(self.num_page_ranges, self.page_range_data[self.num_page_ranges].get("tail_page_count"))
+            self.num_page_ranges += 1
+
+    def _allocate_new_tail_page(self, page_range_index: int, tail_page_index: int):
+        new_tail = open(f"{self.table_path}/page_range_{page_range_index}/tail_pages/tail_page_{tail_page_index}.bin", "wb")
+        if (new_tail is None):
+            return False
+
+        for i in range(self.num_columns + META_COLUMN_COUNT):
+            new_tail.write(bytearray(PAGE_SIZE))
+        new_tail.close()
+        self.page_ranges[page_range_index].num_tail_pages += 1
+        self.page_range_data[page_range_index]["tail_page_count"] += 1
+        return True
+
+    def merge(self, rid: int):
+        if not self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER == 0:
+            return False
+        else:
+            merge_thread = threading.Thread(target=self.__merge)
+            merge_thread.daemon = True
+            merge_thread.start()
+            return True
 
     def __merge(self):
-        pass
+        self.record_lock.acquire()
+        for i in range(len(self.bufferpool.frames)):
+            if not self.bufferpool.frames[i].dirty_bit:
+                continue
+            else:
+                write_to_disk(self.bufferpool.frames[i].path_to_page_on_disk, self.bufferpool.frames[i].all_columns)
+                self.bufferpool.frames[i].dirty_bit = False
+
+        for pr_index in range(self.num_page_ranges):
+            merge_buffer = Bufferpool(self.bufferpool.path_to_root)
+            merge_buffer.merge_buffer = True
+
+            # load base page into buffer
+            for bp_index in range(BASE_PAGE_COUNT):
+                merge_buffer.load_page(self.name, self.num_columns, pr_index, bp_index, True)
+            # load tail page into buffer
+            for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
+                merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
+
+            # traverse in reverse order, use base rid to update base page record and add to log
+            updated_records = {}
+            updated_base_pages = {}
+            for frame in range(merge_buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
+                for record_index in range(ENTRIES_PER_PAGE-1, -1, -1):
+                    base_rid = merge_buffer.frames[frame].all_columns[BASE_RID_COLUMN].read(record_index)
+                    if base_rid in updated_records:
+                        continue
+                    else:
+                        self.__merge_update(merge_buffer, base_rid, record_index, frame, merge_buffer.frames[frame].all_columns[RID_COLUMN].read(record_index))
+                        updated_records[base_rid] = True
+                        updated_base_pages[(self.page_directory.get(base_rid)).get('base_page')] = True
+
+            # commit updated base page to disk
+            for bp_frame in updated_base_pages:
+                merge_buffer.frames[bp_frame].dirty_bit = True
+                merge_buffer.commit_page(bp_frame)
+
+            # Load back update base page from disk to update bufferpool
+            for bp in updated_base_pages:
+                if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)):
+                    continue
+                else:
+                    self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)), self.num_columns)
+            del merge_buffer
+        self.record_lock.release()
+
+    def __merge_update(self, buffer: Bufferpool, base_rid: int, tail_record_index: int, tail_frame: int, tail_rid: int):
+        column_update_indices = []
+        # look at schema to find updated columns
+        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
+            if not buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[SCHEMA_ENCODING_COLUMN].read((self.page_directory.get(base_rid)).get('page_index')) & (1 << i - META_COLUMN_COUNT) > 0:
+                continue
+            else:
+                column_update_indices.append(i)
+
+        # Update the appropriate BasePage columns
+        for index in column_update_indices:
+            buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[index].write(buffer.frames[tail_frame].all_columns[index].read(tail_record_index), (self.page_directory.get(base_rid)).get('page_index'))
+        self.page_directory[base_rid]['tps'] = tail_rid
+
+    def populate_data_members(self, table_data):
+        self.name = table_data["name"]
+        self.key = table_data["key"]
+        self.table_path = table_data["table_path"]
+        self.num_columns = table_data["num_columns"]
+        self.num_records = table_data["num_records"]
+        self.num_base_records = table_data["num_base_records"]
+        self.num_tail_records = table_data["num_tail_records"]
+        self.column_names = table_data["column_names"]
+        self.num_page_ranges = table_data["num_page_ranges"]
+        self.page_range_data = table_data["page_range_data"]
+
+    def close_table_page_directory(self):
+        self.page_directory["table_data"] = {
+            "name": self.name,
+            "key": self.key,
+            "table_path": self.table_path,
+            "num_columns": self.num_columns,
+            "num_records": self.num_records,
+            "num_base_records": self.num_base_records,
+            "num_tail_records": self.num_tail_records,
+            "column_names": self.column_names,
+            "num_page_ranges": self.num_page_ranges,
+            "page_range_data": self.page_range_data,
+        }
+
+        page_directory_file = open(f"{self.table_path}/page_directory.pkl", "wb")
+        if page_directory_file == False or page_directory_file == None:
+            return False
+        pickle.dump(self.page_directory, page_directory_file)
+        page_directory_file.close()
+
+        return True
 
     def new_base_rid(self) -> int:
         rid = self.num_records
+        self.num_base_records += 1
         self.num_records += 1
+        self.page_directory[rid] = self.__new_base_rid_dict()
+        return rid
 
-        if math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE) > len(self.page_ranges) - 1:
+    def __new_base_rid_dict(self) -> dict:
+        if self.num_base_records / ENTRIES_PER_PAGE_RANGE > self.num_page_ranges - 1:
             self.page_ranges.append(PageRange(self.num_columns, self.key, len(self.page_ranges)))
-
-        self.page_directory[rid] = {
+            self._allocate_page_range_to_disk()
+        return {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
             'base_page': math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE),
-            'page_index': self.num_base_records % ENTRIES_PER_PAGE,
+            'page_index': self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE,
+            'tps': 0,
             'deleted': False,
             'is_base_record': True
         }
-        self.num_base_records += 1
-        return rid
 
-    def save_page_range(self, page_obj, file_desp):
-        # Write all the base pages
-        for b_pg in range(BASE_PAGE_COUNT):
-            for col in range(self.num_columns + META_COLUMN_COUNT):
-                file_desp.write(page_obj.base_pages[b_pg].columns_list[col].data)
-                # Remove Data
-                page_obj.base_pages[b_pg].columns_list[col].data = None
-        # Write all the tail pages
-        for t_pg in range(len(page_obj.tail_pages)):
-            for col in range(self.num_columns + META_COLUMN_COUNT):
-                file_desp.write(page_obj.tail_pages[t_pg].columns_list[col].data)
-                # Remove Data
-                page_obj.tail_pages[t_pg].columns_list[col].data = None
-        file_desp.close()
-        return
-
-    def load_page_range(self, page_obj, file_desp):
-        # Number of tail pages = (Total size / page size) - base pages
-        # Read all the base pages back
-        for b_pg in range(BASE_PAGE_COUNT):
-            for col in range(self.num_columns + META_COLUMN_COUNT):
-                page_obj.base_pages[b_pg].columns_list[col].data = bytearray(file_desp.read(PAGE_SIZE))
-        # Read all the tail pages back
-        for t_pg in range(len(page_obj.tail_pages)):
-            for col in range(self.num_columns + META_COLUMN_COUNT):
-                page_obj.tail_pages[t_pg].columns_list[col].data = bytearray(file_desp.read(PAGE_SIZE))
-        return page_obj
-    
-    """
-    # Load a page if it is not already in the bufferpool and
-    # drop the LRU (Least Recently Used) page by replacing the space with None
-    # - If page is already in the pool, move it to the front of the ordered dict
-    #   to indicate that it is the MRU (most recently used)
-    """
-    def load_if_not_in_pool(self, record_info):
-        # Check if page range is in the bufferpool
-        page_loc = (self.name, record_info.get('page_range'))
-        if page_loc in self.db_pool:
-            # If it is in the pool, move to the end (signify MRU)
-            self.db_pool.move_to_end(page_loc)
-        else:
-            # If the pool doesn't have any more space
-            if len(self.db_pool) >= MAX_POOL_SIZE:
-                # Pop the least recently used item
-                lru, _ = self.db_pool.popitem(last=False)
-                # Save it to persistent data
-                s_tn, s_pr = lru
-                save_file = open(f"{s_tn}-{s_pr}.pr", "wb+")
-                # dump(self.page_ranges[s_pr], save_file)
-                self.save_page_range(self.page_ranges[s_pr], save_file)
-                # Try to load page range if page existed
-                try:
-                    l_tn, l_pr = page_loc
-                    load_file = open(f"{l_tn}-{l_pr}.pr", "rb")
-                    # page_obj = load(load_file)
-                    # self.page_ranges[l_pr] = page_obj
-                    self.page_ranges[l_pr] = self.load_page_range(self.page_ranges[l_pr], load_file)
-                except FileNotFoundError:
-                    # It's a new page, already in the pool, don't do anything
-                    pass
-                # Add to the bufferpool
-                self.db_pool[page_loc] = time()
-            else:
-                # If the pool still has some space, just add to it
-                self.db_pool[page_loc] = time()
-        
-        return True
-
-    def write_new_record(self, record: Record, rid: int) -> bool:
-        record_info = self.page_directory.get(rid)
-        if record_info is not None:
-            # Load the page to write if not already in the bufferpool
-            self.load_if_not_in_pool(record_info)
-            for i in range(len(record.all_columns)):
-                phyPGwrite(record.all_columns[i], self, record_info.get('page_range'), \
-                    record_info.get('base_page'), i, record_info.get('page_index'))
-
-            return True
-        else:
-            return False
-
-    def update_record(self, updated_record: Record, rid: int) -> bool:
-        rid_info = self.page_directory.get(rid)
-
-        # Load the page to update if not already in the bufferpool
-        self.load_if_not_in_pool(rid_info)
-        pr = rid_info.get('page_range')
-
-        relative_rid = self.page_ranges[pr].num_tail_records
-        tail_pg = math.floor(relative_rid / ENTRIES_PER_PAGE)
-        if tail_pg > len(self.page_ranges[pr].tail_pages) - 1:
-            self.page_ranges[pr].create_new_tail_page()
-
-        self.page_ranges[pr].num_tail_records += 1
-
-        new_update_rid = self.num_records
+    def new_tail_rid(self, page_range_index: int) -> int:
+        """
+        Function that creates a new TID, increments the amount of records in the Base_page,
+        then creates a TID dict that is mapped in the BP tail_page_directory.
+        """
         self.num_records += 1
-        pg_idx = relative_rid % ENTRIES_PER_PAGE
-        self.page_directory[new_update_rid] = {
-            'page_range': pr,
-            'tail_page': tail_pg,
-            'page_index': pg_idx,
+        # Check if current PageRange needs another TailPage allocated
+        if math.floor(self.page_ranges[page_range_index].num_tail_records / ENTRIES_PER_PAGE) > \
+                self.page_range_data[page_range_index]["tail_page_count"] - 1:
+            self._allocate_new_tail_page(page_range_index, self.page_range_data[page_range_index]["tail_page_count"])
+
+        tail_page_index = math.floor(self.page_ranges[page_range_index].num_tail_records / ENTRIES_PER_PAGE)
+        self.page_ranges[page_range_index].num_tail_records += 1
+        self.page_range_data[page_range_index]["num_tail_records"] += 1
+        self.num_tail_records += 1
+
+        self.page_directory[self.num_records] = {
+            'page_range': page_range_index,
+            'tail_page': tail_page_index,
+            'page_index': self.page_ranges[page_range_index].num_tail_records % ENTRIES_PER_PAGE,
             'is_base_record': False
         }
+        return self.num_records
 
-        base_pg = rid_info.get('base_page')  # get original INDIR data
-        pp_index = rid_info.get('page_index')
-        updated_record.all_columns[INDIRECTION] = phyPGread(self, pr, base_pg, INDIRECTION, pp_index)
+    def write_new_record(self, record: Record, rid: int) -> bool:
+        if not self.bufferpool.is_record_in_pool(self.name, (self.page_directory.get(rid))):
+            self.bufferpool.load_page(self.name, self.num_columns, (self.page_directory.get(rid)).get('page_range'), (self.page_directory.get(rid)).get('base_page'), (self.page_directory.get(rid)).get('is_base_record'))
+
+        for i in range(len(record.all_columns)):
+            self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, (self.page_directory.get(rid)).get('page_range'), (self.page_directory.get(rid)).get('base_page'), (self.page_directory.get(rid)).get('is_base_record'))]].all_columns[i].write(record.all_columns[i], (self.page_directory.get(rid)).get('page_index'))
+
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, (self.page_directory.get(rid)).get('page_range'), (self.page_directory.get(rid)).get('base_page'), (self.page_directory.get(rid)).get('is_base_record'))]].dirty_bit = True
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, (self.page_directory.get(rid)).get('page_range'), (self.page_directory.get(rid)).get('base_page'), (self.page_directory.get(rid)).get('is_base_record'))]].access_count += 1
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, (self.page_directory.get(rid)).get('page_range'), (self.page_directory.get(rid)).get('base_page'), (self.page_directory.get(rid)).get('is_base_record'))]].pin = False
+
+        return True
+
+    def update_record(self, updated_record: Record, rid: int) -> bool:
+        # Start working with BasePage
+        if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
+            self.bufferpool.load_page(self.name, self.num_columns, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))
+
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))]].pin = False
+        # Done working with BasePage
+
+        new_update_rid = self.new_tail_rid(self.page_directory.get(rid).get('page_range'))
+
+        # Start working with TailPage
+        if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(new_update_rid)):
+            self.bufferpool.load_page(self.name, self.num_columns, self.page_directory.get(new_update_rid).get('page_range'), self.page_directory.get(new_update_rid).get('tail_page'), False)
+
+        updated_record.all_columns[INDIRECTION] = self\
+            .bufferpool\
+            .frames[self\
+            .bufferpool\
+            .frame_directory[(self.name, self\
+                              .page_directory\
+                              .get(rid).get('page_range'), self\
+                              .page_directory\
+                              .get(rid)\
+                              .get('base_page'), self\
+                              .page_directory\
+                              .get(rid)\
+                              .get("is_base_record"))]]\
+            .all_columns[INDIRECTION]\
+            .read(self\
+                  .page_directory\
+                  .get(rid)\
+                  .get('page_index'))
 
         updated_record.all_columns[RID_COLUMN] = new_update_rid
-
+        tail_page_frame_index = self.bufferpool.frame_directory.get((self.name, self.page_directory.get(new_update_rid).get('page_range'), self.page_directory.get(new_update_rid).get('tail_page'), False))
         for i in range(len(updated_record.all_columns)):
-            phyPGwrite4tailPG(updated_record.all_columns[i], self, pr, tail_pg, i, pg_idx)
+            self.bufferpool.frames[tail_page_frame_index].all_columns[i].write(updated_record.all_columns[i], self.page_directory.get(new_update_rid).get('page_index'))
 
-        t1 = phyPGwrite(new_update_rid, self, pr, base_pg, INDIRECTION, pp_index)
-        t2 = phyPGwrite(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], self, pr, base_pg, SCHEMA_ENCODING_COLUMN, pp_index)
-        return t1 and t2
+        self.bufferpool.frames[tail_page_frame_index].dirty_bit = True
+        self.bufferpool.frames[tail_page_frame_index].pin = False
+
+        # Update BasePage
+        # Start working with BasePage
+        if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
+            self.bufferpool.load_page(self.name, self.num_columns, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))
+
+        base_page_frame_index = self.bufferpool.frame_directory[(self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))]
+
+        self.bufferpool.frames[base_page_frame_index].all_columns[INDIRECTION].write(new_update_rid, self.page_directory.get(rid).get('page_index'))
+        self.bufferpool.frames[base_page_frame_index].all_columns[SCHEMA_ENCODING_COLUMN].write(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], self.page_directory.get(rid).get('page_index'))
+        # Stop working with BasePage
+        self.bufferpool.frames[base_page_frame_index].dirty_bit = True
+        self.bufferpool.frames[base_page_frame_index].pin = False
+        self.page_range_data[self.page_directory.get(rid).get('page_range')]['num_updates'] += 1
+
+        return True
 
     def read_record(self, rid) -> Record:
+        self.record_lock.acquire()
         record_info = self.page_directory.get(rid)
-        # Load the page to read if not already in the bufferpool
-        self.load_if_not_in_pool(record_info)
         all_entries = []
-        pr = record_info.get("page_range")
-        basePG = record_info.get("base_page")
-        pp_index = record_info.get("page_index")
+
+        # Start with Base Page
+        if not self.bufferpool.is_record_in_pool(self.name, record_info):
+            self.bufferpool.load_page(self.name, self.num_columns, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record"))
+
+        # Get Frame index
+        frame_index = self.bufferpool.frame_directory.get((self.name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")))
 
         for col in range(self.num_columns + META_COLUMN_COUNT):
-            all_entries.append(phyPGread(self, pr, basePG, col, pp_index))
+            all_entries.append(self.bufferpool.frames[frame_index].all_columns[col].read(record_info.get("page_index")))
 
+        self.bufferpool.frames[frame_index].pin = False
         user_cols = all_entries[KEY_COLUMN:]
-        schema_encode = all_entries[SCHEMA_ENCODING_COLUMN]
+        if not all_entries[SCHEMA_ENCODING_COLUMN]:
+            self.record_lock.release()
+            return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
-        if schema_encode:
-            column_update_indices = []
-            for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
-                if schema_encode & (1 << i - META_COLUMN_COUNT) > 0:
-                    column_update_indices.append(i)
-            ind_dict = self.page_directory.get(phyPGread(self, pr, basePG, INDIRECTION, pp_index))
+        if record_info.get('tps') == self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")):
+            self.record_lock.release()
+            return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
-            for index in column_update_indices:
-                user_cols[index - META_COLUMN_COUNT] = phyPGread4tailPG(self, pr, ind_dict.get('tail_page'), index, ind_dict.get('page_index'))
+        ind_dict = self.page_directory.get(self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")))
+        column_update_indices = []
 
-        return Record(all_entries[KEY_COLUMN], rid, schema_encode, user_cols)
+        # Start with TailPage
+        if not self.bufferpool.is_record_in_pool(self.name, ind_dict):
+            self.bufferpool.load_page(self.name, self.num_columns, record_info.get("page_range"), ind_dict.get('tail_page'), ind_dict.get("is_base_record"))
+
+        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
+            if all_entries[SCHEMA_ENCODING_COLUMN] & (1 << i - META_COLUMN_COUNT) > 0:
+                column_update_indices.append(i)
+
+        for index in column_update_indices:
+            user_cols[index - META_COLUMN_COUNT] = self.bufferpool.frames[self.bufferpool.frame_directory.get((self.name, record_info.get("page_range"), ind_dict.get('tail_page'), ind_dict.get("is_base_record")))].all_columns[index].read(ind_dict.get('page_index'))
+
+        self.bufferpool.frames[self.bufferpool.frame_directory.get((self.name, record_info.get("page_range"), ind_dict.get('tail_page'), ind_dict.get("is_base_record")))].pin = False
+        # Done with Tail Page
+
+        self.record_lock.release()
+        return Record(all_entries[KEY_COLUMN], self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")), rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
+
+    def record_does_exist(self, key):
+        if self.index.get_index_for_column(0).get(key) is None:
+            return None
+        if not self.page_directory[self.index.get_index_for_column(0).get(key)[0]]["deleted"]:
+            return self.index.get_index_for_column(0).get(key)[0]
+        else:
+            return None
+
+    def records_with_rid(self, column, key):
+        if self.index.get_index_for_column(column) is not None:
+            return self.index.get_index_for_column(column).get(key)
+        else:
+            rids_with_value = []
+            for kk in self.page_directory:
+                if not self.page_directory.get(kk).get('is_base_record') and not self.page_directory.get(kk).get('deleted'):
+                    continue
+                else:
+                    if not self.read_record(key).columns[column] == key:
+                        continue
+                    else:
+                        rids_with_value.append(self.read_record(key).meta_data[RID_COLUMN])
+            return rids_with_value

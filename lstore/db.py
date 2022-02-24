@@ -1,84 +1,83 @@
-# from msilib.schema import tables
-from collections import OrderedDict
-import os
-from pickle import load, dump
-
 from lstore.table import Table
+from lstore.bufferpool import *
+import os
+import pickle
 
-class Database():
+
+class Database:
 
     def __init__(self):
-        self.tables = []
-        self.buffer_pool = OrderedDict()
-        self.db_path = "./db"
-        pass
+        # store tables in a dictionary
+        self.table_directory = {}
+        self.tables = {}
+        self.bufferpool = None
+        self.root_name = None
 
-    # Not required for milestone1
-    def open(self, db_path):
-        # Initialize DB path
-        self.db_path = db_path
-
-        if os.path.isdir(db_path):
-            # Load all the tables
-            db_config = open(f"{self.db_path}/db.bin", "rb")
-            all_tables = load(db_config)
-            self.tables = all_tables
-            for tb in self.tables:
-                for pr in range(len(tb.page_ranges)):
-                    page_range = open(f"{self.db_path}/{tb.name}-{pr}.bin", "rb")
-                    tb.load_page_range(tb.page_ranges[pr], page_range)
+    def open(self, path):
+        self.bufferpool = Bufferpool(path)
+        if not os.path.isdir(path):
+            self.root_name = path
+            os.mkdir(path)
         else:
-            # If the database doesn't exist, create a folder for it
-            os.mkdir(db_path) 
-        return
+            for entry in os.scandir(path):
+                if entry.name == "table_directory.pkl":  # grab the table directory
+                    with open(f"{path}/table_directory.pkl", "rb") as pkl_file:
+                        self.table_directory = pickle.load(pkl_file)
+            self.root_name = path
+            for table_name in self.table_directory:
+                path_table = self.table_directory[table_name].get("table_path_name")
+                temp_table = Table(table_name, self.table_directory[table_name].get("num_columns"),
+                                   self.table_directory[table_name].get("key"), path_table, self.bufferpool, False)
+                with open(f"{path_table}/page_directory.pkl", "rb") as page_directory:
+                    temp_table.page_directory = pickle.load(page_directory)
+                page_directory.close()
+
+                temp_table.populate_data_members(temp_table.page_directory["table_data"])
+
+                # read index from disk
+                with open(f"{path_table}/indices.pkl", "rb") as stored_index:
+                    temp_table.index = pickle.load(stored_index)
+                self.tables[table_name] = temp_table
+
 
     def close(self):
-        # Save all the tables
-        for tb in self.tables:
-            # Save all page ranges in a table
-            for pr in range(len(tb.page_ranges)):
-                save_file = open(f"{self.db_path}/{tb.name}-{pr}.bin", "wb+")
-                tb.save_page_range(tb.page_ranges[pr], save_file)
+        """
+        Close checks all the dirty bits and writes updates back to disk; saves page_directories and indexes as
+        json files
+        """
+        table_directory_file = open(f"{self.root_name}/table_directory.pkl", "wb")
+        pickle.dump(self.table_directory, table_directory_file)
+        table_directory_file.close()
 
-        # Clean up the buffer pool
-        self.buffer_pool.clear()
+        for table_info in self.table_directory.values():
+            table = self.tables[table_info.get("name")]
+            table.record_lock = None
+            table.close_table_page_directory()
+            index_file = open(f"{table.table_path}/indices.pkl", "wb")
+            pickle.dump(table.index, index_file)
+            index_file.close()
 
-        # Save all the DB configs: table names
-        db_config = open(f"{self.db_path}/db.bin", "wb+")
-        dump(self.tables, db_config)
+        self.bufferpool.commit_all_frames()
+        return True
 
-        # Remove all the tables from DB
-        self.tables.clear()
-        return
+    def create_table(self, name: str, num_columns: int, key: int) -> Table:
+        if not os.path.isdir(f"{self.root_name}/{name}"):
+            os.mkdir(f"{self.root_name}/{name}")
+        else:
+            raise Exception(f"Sorry the name {name} is already taken")
+        
+        table = Table(name, num_columns, key, f"{self.root_name}/{name}", self.bufferpool)
+        self.tables[name] = table
 
-    """
-    # Creates a new table
-    :param name: string         #Table name
-    :param num_columns: int     #Number of Columns: all columns are integer
-    :param key: int             #Index of table key in columns
-    """
-    def create_table(self, name, num_columns, key_index):
-        table = Table(name, num_columns, key_index, self.buffer_pool)
-        self.tables.append(table)
+        # Add table information to table directory
+        self.table_directory[name] = {
+            "name": name,
+            "table_path_name": f"{self.root_name}/{name}",
+            "num_columns": num_columns,
+            "key": key
+        }
         return table
 
-    """
-    # Deletes the specified table
-    """
-    def drop_table(self, name):
-        for i in range(len(self.tables)):
-            if self.tables[i].name == name:
-                self.tables.pop(i)
-                return
-        
-        raise KeyError(f"Table [{name}] does not exist in the database")
-
-    """
-    # Returns table with the passed name
-    """
     def get_table(self, name):
-        for i in range(len(self.tables)):
-            if self.tables[i].name == name:
-                return self.tables[i]
-        
-        raise KeyError(f"Table [{name}] does not exist in the database")
+        print(f'tables = {self.tables}')
+        return self.tables[name]

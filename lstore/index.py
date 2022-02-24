@@ -1,109 +1,68 @@
+from lstore.page import *
+from lstore.helpers import *
+import math
+
 """
-A data structure holding indices for various columns of a table. 
-Key column should be indexd by default, other columns can be indexed through this object. 
-Indices are usually B-Trees, but other data structures can be used as well.
+A data structure holding indices for various columns of a table. Key column should be indexed by default, other columns 
+can be indexed through this object. Indices are usually B-Trees, but other data structures can be used as well.
 """
 
-from BTrees.IOBTree import IOBTree
+
+class IndividualIndex:
+
+    def __init__(self, table, column_number):
+        # a map between column value and RID
+        self.index = {}
+
+#        table.bufferpool.commit_all_frames()
+
+
+    def get(self, value):
+        """
+        returns set of rids containing given value
+        """
+        return self.index.get(value)
+
+    def insert(self, value, new_rid):
+        self.index[value] = (self.index.get(value) or []) + [new_rid]
+
+    def update(self,new_value,old_value, base_rid):
+        # remove base rid from the old value's entry
+        self.index[old_value].remove(base_rid)
+        # add base rid to new value's entry
+        self.index[new_value] = (self.index.get(new_value) or []) + [base_rid]
+
+    def delete(self, value, deleted_rid):
+        self.index[value].remove(deleted_rid)
+
 
 class Index:
+
     def __init__(self, table):
         # One index for each table. All our empty initially.
-        # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
-        #self.indices = [{} for _ in range(table.num_columns)]
-        self.btrees = [IOBTree() for _ in range(table.num_columns)]
+        self.indices = [None] * table.num_columns
+        self.table = table
 
-    """
-    # returns the location of all records with the given value on column "column"
-    """
-    def locate(self, column, value):
-        if not self.btrees[column].has_key(value):
-            return None
-        return self.btrees[column].get(value)
-        
+    def create_default_primary_index(self):
+        self.create_index(0)
 
-    """
-    # Returns the RIDs of all records with values in column "column" between "begin" and "end"
-    """
-    def locate_range(self, begin, end, column):
-        # Generate all value in the range
+    def get_index_for_column(self,column):
+        """
+        # returns the IndividualIndex for given column
+        """
+        return self.indices[column]
 
-        all_rids_in_range =  self.btrees[column].values(min=begin,max=end)
-        rids = []
-        for rid in all_rids_in_range:
-            for r in rid:
-                rids.append(r)
-        return rids
-
-    def delete(self, columns):
-        rid = self.btrees[0].get(columns[0])[0]
-        self.btrees[0].__delitem__(columns[0])
-        for i in range(1, len(self.btrees)):
-            rids = self.btrees[i].get(columns[i])
-                
-            #print(rid)
-            #print(rids)
-
-            #if rids is not None:
-                #if rid in rids:
-                    #print("ok")
-
-            if rids is not None and rid in rids:
-                if len(rids) == 1:
-                    self.btrees[i].__delitem__(columns[i])
-                else:
-                    rids.remove(rid)
-            else:
-                #print("why does this happen???")
-                pass
-
-    def update(self, key, curcol, newcol):
-        rid = self.btrees[0].get(key)[0]
-        for i in range(len(newcol)):
-                if newcol[i] is None:
-                    continue
-                else:
-                    rids = self.btrees[i].get(curcol[i])
-                    #print(rids)
-                    #print(rid)
-                    if rids is not None and rid in rids:
-                        #print("ok")
-                        if len(rids) == 1:
-                            self.btrees[i].__delitem__(curcol[i])
-                        else:
-                            rids.remove(rid)
-
-                        if not self.btrees[i].has_key(newcol[i]):
-                            self.btrees[i].insert(newcol[i], [rid])
-                        else:
-                            val = self.btrees[i].get(newcol[i])
-                            val.append(rid)
-                    else:
-                        #print("why does this happen???")
-                        pass
-                        
-
-    # used for debugging    
-    def len(self):
-        res = []
-        for b in self.btrees:
-            if b.__len__() == 0:
-                res.append(0)
-            else:
-                tot = 0
-                for i in range(b.__len__()):
-                    tot += b.values()[i].__len__()
-                res.append(tot)
-        return res
-
-    """
-    # optional: Create index on specific column
-    """
     def create_index(self, column_number):
-        pass
+        """
+        # optional: Create index on specific column
+        """
+        self.indices[column_number] = IndividualIndex(self.table,column_number)
 
-    """
-    # optional: Drop index of specific column
-    """
     def drop_index(self, column_number):
-        pass
+        """
+        # optional: Drop index of specific column
+        """
+        if column_number == 0:
+            # print('you cannot remove the primary key index')
+            return
+        self.indices[column_number] = None
