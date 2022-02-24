@@ -79,5 +79,5 @@ class Database:
         return table
 
     def get_table(self, name):
-        print(f'tables = {self.tables}')
+        #print(f'tables = {self.tables}')
         return self.tables[name]

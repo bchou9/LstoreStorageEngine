@@ -55,11 +55,10 @@ class Table:
             3: 'Timestamp',
             4: 'Schema'
         }
-        self.index.create_default_primary_index()
 
     def _allocate_page_range_to_disk(self):
         if os.path.isdir(f"{self.table_path}/page_range_{self.num_page_ranges}"):
-            return false
+            return False
         else:
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}")
             for i in range(BASE_PAGE_COUNT):
@@ -353,25 +352,4 @@ class Table:
         self.record_lock.release()
         return Record(all_entries[KEY_COLUMN], self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")), rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
-    def record_does_exist(self, key):
-        if self.index.get_index_for_column(0).IIIGet(key) is None:
-            return None
-        if not self.page_directory[self.index.get_index_for_column(0).IIIGet(key)[0]]["deleted"]:
-            return self.index.get_index_for_column(0).IIIGet(key)[0]
-        else:
-            return None
-
-    def records_with_rid(self, column, key):
-        if self.index.get_index_for_column(column) is not None:
-            return self.index.get_index_for_column(column).IIIGet(key)
-        else:
-            rids_with_value = []
-            for kk in self.page_directory:
-                if not self.page_directory.get(kk).get('is_base_record') and not self.page_directory.get(kk).get('deleted'):
-                    continue
-                else:
-                    if not self.read_record(key).columns[column] == key:
-                        continue
-                    else:
-                        rids_with_value.append(self.read_record(key).meta_data[RID_COLUMN])
-            return rids_with_value
+    
