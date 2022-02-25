@@ -145,7 +145,7 @@ class Table:
                 merge_buffer.frames[bp_frame].dirty_bit = True
                 merge_buffer.commit_page(bp_frame)
 
-            # Load back update base page from disk to update buffer pool
+            # load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
                 if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)):
                     continue
@@ -208,28 +208,8 @@ class Table:
         }
         return rid
 
-    def new_tail_rid(self, page_range_index: int) -> int:
-        self.num_records += 1
-        # Check if current PageRange needs another TailPage allocated
-        if math.floor(self.page_ranges[page_range_index].num_tail_records / ENTRIES_PER_PAGE) > \
-                self.page_range_data[page_range_index]["tail_page_count"] - 1:
-            self._allocate_new_tail_page(page_range_index, \
-                                         self.page_range_data[page_range_index]["tail_page_count"])
-
-        tail_page_index = math.floor(self.page_ranges[page_range_index].num_tail_records / ENTRIES_PER_PAGE)
-        self.page_ranges[page_range_index].num_tail_records += 1
-        self.page_range_data[page_range_index]["num_tail_records"] += 1
-        self.num_tail_records += 1
-
-        self.page_directory[self.num_records] = {
-            'page_range': page_range_index,
-            'tail_page': tail_page_index,
-            'page_index': self.page_ranges[page_range_index].num_tail_records % ENTRIES_PER_PAGE,
-            'is_base_record': False
-        }
-        return self.num_records
-
     def write_new_record(self, record: Record, rid: int) -> bool:
+        self.record_lock.acquire() #ZZ
         if not self.bufferpool.is_record_in_pool(self.name, (self.page_directory.get(rid))):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -257,10 +237,12 @@ class Table:
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
                                                                 (self.page_directory.get(rid)).get('is_base_record'))]].pin = False
+        self.record_lock.release()#ZZ
         return True
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
-        # Start working with Base
+        self.record_lock.acquire() #ZZ
+        # begin working with Base
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -272,10 +254,30 @@ class Table:
                                                                 self.page_directory.get(rid).get('page_range'), \
                                                                 self.page_directory.get(rid).get('base_page'), \
                                                                 self.page_directory.get(rid).get("is_base_record"))]].pin = False
-        # Done working with BasePage
-        new_update_rid = self.new_tail_rid(self.page_directory.get(rid).get('page_range'))
+        # begin working with Base
 
-        # Start working with TailPage
+        self.num_records += 1
+        # if page range needs new tail page
+        if math.floor(self.page_ranges[self.page_directory.get(rid).get('page_range')].num_tail_records / ENTRIES_PER_PAGE) > \
+                self.page_range_data[self.page_directory.get(rid).get('page_range')]["tail_page_count"] - 1:
+            self._allocate_new_tail_page(self.page_directory.get(rid).get('page_range'), \
+                                         self.page_range_data[self.page_directory.get(rid).get('page_range')]["tail_page_count"])
+
+        tail_page_index = math.floor(self.page_ranges[self.page_directory.get(rid).get('page_range')].num_tail_records / ENTRIES_PER_PAGE)
+        self.page_ranges[self.page_directory.get(rid).get('page_range')].num_tail_records += 1
+        self.page_range_data[self.page_directory.get(rid).get('page_range')]["num_tail_records"] += 1
+        self.num_tail_records += 1
+
+        self.page_directory[self.num_records] = {
+            'page_range': self.page_directory.get(rid).get('page_range'),
+            'tail_page': tail_page_index,
+            'page_index': self.page_ranges[self.page_directory.get(rid).get('page_range')].num_tail_records % ENTRIES_PER_PAGE,
+            'is_base_record': False
+        }
+
+        new_update_rid = self.num_records
+
+        # begin working with Tail
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(new_update_rid)):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -337,11 +339,11 @@ class Table:
             .write(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], \
                    self.page_directory.get(rid).get('page_index'))
 
-        # Stop with updating the Base
+        # end with updating the Base
         self.bufferpool.frames[base_page_frame_index].dirty_bit = True
         self.bufferpool.frames[base_page_frame_index].pin = False
         self.page_range_data[self.page_directory.get(rid).get('page_range')]['num_updates'] += 1
-
+        self.record_lock.release()#ZZ
         return True
 
     def read_record(self, rid) -> Record:

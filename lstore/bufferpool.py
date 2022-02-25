@@ -45,33 +45,6 @@ class Bufferpool:
                                              record_info.get("base_page"), \
                                              record_info.get("is_base_record")))
 
-    def evict_page(self):
-        index = 0
-        frame_ind = 0
-        last_page = self.frames[0]
-        min_ct = last_page.access_count
-
-        for frame in self.frames:
-            if frame.access_count < min_ct:
-                min_ct = frame.access_count
-                last_page = frame
-                frame_ind = index
-            if frame.access_count == min_ct:
-                if frame.time_in_bufferpool >= last_page.time_in_bufferpool:
-                    index += 1
-                    continue
-                else:
-                    # frame is older
-                    min_ct = frame.access_count
-                    last_page = frame
-                    frame_ind = index
-            index += 1
-
-        if last_page.dirty_bit == True:
-            write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
-        del self.frame_directory[last_page.tuple_key]
-        return frame_ind
-
     def load_page(self, table_name: str, num_columns: int, page_range_index: int, base_page_index: int,
                   is_base_record: bool):
         if not is_base_record:
