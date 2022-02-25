@@ -84,7 +84,30 @@ class Bufferpool:
                            f"base_page_{base_page_index}.bin"
 
         if self.frame_count == BUFFERPOOL_FRAME_COUNT and not self.merge_buffer:
-            frame_index = self.evict_page()
+            index = 0
+            frame_index = 0
+            last_page = self.frames[0]
+            min_ct = last_page.access_count
+
+            for frame in self.frames:
+                if frame.access_count < min_ct:
+                    min_ct = frame.access_count
+                    last_page = frame
+                    frame_index = index
+                if frame.access_count == min_ct:
+                    if frame.time_in_bufferpool >= last_page.time_in_bufferpool:
+                        index += 1
+                        continue
+                    else:
+                        # frame is older
+                        min_ct = frame.access_count
+                        last_page = frame
+                        frame_index = index
+                index += 1
+
+            if last_page.dirty_bit == True:
+                write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
+            del self.frame_directory[last_page.tuple_key]
             self.frames[frame_index] = Frame(path_to_page, table_name)
         else:
             frame_index = self.frame_count

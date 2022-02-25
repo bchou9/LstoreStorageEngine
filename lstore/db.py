@@ -5,7 +5,6 @@ import pickle
 
 
 class Database:
-
     def __init__(self):
         # store tables in a dictionary
         self.table_directory = {}
@@ -26,8 +25,11 @@ class Database:
             self.root_name = path
             for table_name in self.table_directory:
                 path_table = self.table_directory[table_name].get("table_path_name")
-                temp_table = Table(table_name, self.table_directory[table_name].get("num_columns"),
-                                   self.table_directory[table_name].get("key"), path_table, self.bufferpool, False)
+                temp_table = Table(table_name, self.table_directory[table_name].get("num_columns"),\
+                                   self.table_directory[table_name].get("key"), \
+                                   path_table, \
+                                   self.bufferpool, \
+                                   False)
                 with open(f"{path_table}/page_directory.pkl", "rb") as page_directory:
                     temp_table.page_directory = pickle.load(page_directory)
                 page_directory.close()
