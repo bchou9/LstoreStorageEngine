@@ -4,7 +4,7 @@ from time import process_time
 from random import choice, randrange
 
 db = Database()
-db.open('./ECS165')
+db.open('./main')
 grades_table = db.create_table('Grades', 5, 0)
 query = Query(grades_table)
 keys = []

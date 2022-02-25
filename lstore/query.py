@@ -14,7 +14,7 @@ class Query:
         rid = self.table.index.locate(0, key)[0]
         selected_record = self.table.read_record(rid)
         self.table.index.delete(selected_record.columns)
-        if rid != None:
+        if rid is not None:
             self.table.page_directory[rid]["deleted"] = True
             return True
         else:
@@ -44,12 +44,12 @@ class Query:
             return False
 
     def select(self, key, column, query_columns):
-        if column <= self.table.num_columns and column > -1 and len(query_columns) == self.table.num_columns:
+        if -1 < column <= self.table.num_columns == len(query_columns):
             rids = self.table.index.locate(column, key)
             record_return_list = []
             for rid in rids:
                 selected_record = self.table.read_record(rid)
-                if selected_record != False:
+                if selected_record:
                     for i in range(len(query_columns)):
                         if query_columns[i] == 0:
                             selected_record.columns[i] = None
@@ -64,31 +64,39 @@ class Query:
 
     def update(self, key, *columns):
         valid_rid = self.table.index.locate(0, key)[0]
-        if valid_rid == None or list(columns)[0]:
+        if valid_rid is None or list(columns)[0]:
             return False
-        self.table.merge(valid_rid)
+
+        # Determine whether we should merge or not
+        should_merge = self.table.merge(valid_rid)
 
         current_record = self.table.read_record(valid_rid)
         self.table.index.update(key, current_record.columns, columns)
 
-        if len(list(columns)) == self.table.num_columns and list(columns)[0] == None and valid_rid != None:
+        if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
             current_record = self.table.read_record(valid_rid)
             current_record_data = current_record.columns
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
             set_encode = 0
             for i in range(len(columns)):
-                if columns[i] != None:
+                if columns[i] is not None:
                     current_record_data[i] = columns[i]
                     set_encode = schema_encoding_as_int | (1 << i)
                     continue
                 if not schema_encoding_as_int & (1 << i):
                     current_record_data[i] = 0  # 0 no entry in tail page
-            return self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
+
+            # Merge before update
+            if should_merge:
+                self.table.merge_rec()
+
+            self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
+            return
         else:
             return False
 
     def sum(self, start_range, end_range, aggregate_column_index):
-        if aggregate_column_index >= 0 and aggregate_column_index <= self.table.num_columns \
+        if 0 <= aggregate_column_index <= self.table.num_columns \
                 and start_range >= 0 and end_range >= 0:
             sum = 0
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)

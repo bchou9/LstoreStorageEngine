@@ -23,17 +23,15 @@ class Bufferpool:
 
     def is_record_in_pool(self, table_name, record_info: dict) -> bool:
         if record_info.get("is_base_record"):
-            if not (table_name, record_info.get("page_range"),\
-                    record_info.get("base_page"),\
-                    record_info.get("is_base_record")) in self.frame_directory:
-                return False
-            return True
+            return (table_name, record_info.get("page_range"),
+                    record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory
+            #     return False
+            # return True
         else:
-            if not (table_name, record_info.get("page_range"),\
-                    record_info.get("tail_page"),\
-                    record_info.get("is_base_record")) in self.frame_directory:
-                return False
-            return True
+            return (table_name, record_info.get("page_range"),
+                    record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory
+            #     return False
+            # return True
 
     def get_page_frame(self, table_name, record_info: dict) -> int:
         if not record_info.get("is_base_record"):
@@ -135,6 +133,7 @@ class Bufferpool:
             return False
         else:
             write_to_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
+            self.frames[frame_index].dirty_bit = False
 
     def commit_all_frames(self):
         for i in range(len(self.frames)):

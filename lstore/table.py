@@ -81,12 +81,13 @@ class Table:
         if not self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER == 0:
             return False
         else:
-            merge_thread = threading.Thread(target=self.__merge)
-            merge_thread.daemon = True
-            merge_thread.start()
+            # merge_thread = threading.Thread(target=self.__merge)
+            # merge_thread.daemon = True
+            # merge_thread.start()
+            # self.__merge(rid)
             return True
 
-    def __merge(self):
+    def merge_rec(self):
         self.record_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
             if not self.bufferpool.frames[i].dirty_bit:
@@ -110,33 +111,28 @@ class Table:
             updated_records = {}
             updated_base_pages = {}
             for frame in range(merge_buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
-                for record_index in range(ENTRIES_PER_PAGE-1, -1, -1):
+                for record_index in range(ENTRIES_PER_PAGE -1, -1, -1):
                     base_rid = merge_buffer.frames[frame].all_columns[BASE_RID_COLUMN].read(record_index)
                     if base_rid in updated_records:
                         continue
                     else:
                         column_update_indices = []
+                        # print(merge_buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[5].read((self.page_directory.get(base_rid)).get('page_index')))
                         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
-                            if not merge_buffer\
-                                           .frames[(self\
-                                    .page_directory\
-                                    .get(base_rid))\
+                            if not merge_buffer.frames[(self.page_directory.get(base_rid))\
                                     .get('base_page')]\
                                            .all_columns[SCHEMA_ENCODING_COLUMN]\
-                                           .read((self\
-                                    .page_directory\
+                                           .read((self.page_directory\
                                     .get(base_rid)).get('page_index')) & (1 << i - META_COLUMN_COUNT) > 0:
                                 continue
                             else:
                                 column_update_indices.append(i)
 
                         for index in column_update_indices:
-                            merge_buffer.frames[(self.page_directory\
-                                                 .get(base_rid))\
+                            merge_buffer.frames[(self.page_directory.get(base_rid))\
                                 .get('base_page')]\
                                 .all_columns[index]\
-                                .write(merge_buffer\
-                                       .frames[frame]\
+                                .write(merge_buffer.frames[frame]\
                                        .all_columns[index]\
                                        .read(record_index), (self.page_directory.get(base_rid)).get('page_index'))
 
@@ -149,14 +145,14 @@ class Table:
                 merge_buffer.frames[bp_frame].dirty_bit = True
                 merge_buffer.commit_page(bp_frame)
 
-            # Load back update base page from disk to update bufferpool
+            # Load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
                 if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)):
                     continue
                 else:
-                    self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, \
-                                                                               self.page_directory.get(bp * ENTRIES_PER_PAGE)), \
-                                                self.num_columns)
+                    self.bufferpool.reload_page(
+                        self.bufferpool.get_page_frame(
+                            self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)), self.num_columns)
             del merge_buffer
         self.record_lock.release()
 
