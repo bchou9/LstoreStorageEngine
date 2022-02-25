@@ -4,7 +4,7 @@ from datetime import datetime
 
 class Frame:
     def __init__(self, path_to_page_on_disk, table_name):
-        self.all_columns = [] #different table have different cols
+        self.all_columns = []
         self.time_in_bufferpool = 0 #last time the page was accessed
         self.access_count = 0
         self.path_to_page_on_disk = path_to_page_on_disk
@@ -14,41 +14,38 @@ class Frame:
         self.tuple_key = None
 
 class Bufferpool:
-
     def __init__(self, path_to_root):
         self.frames = []
-        self.frame_directory = {}  # (table_name, page_range, base_or_tail_page_index, is_base_record) : frame index
+        self.frame_directory = {}  #(table_name, page_range, base_or_tail_page_index, is_base_record)
         self.frame_count = 0
         self.path_to_root = path_to_root
         self.merge_buffer = False
 
-    def _add_frame_to_directory(self, table_name, page_range, base_page, is_base_record, frame_index):
-        self.frame_directory[(table_name, page_range, base_page, is_base_record)] = frame_index
-        self.frames[frame_index].tuple_key = (table_name, page_range, base_page, is_base_record)
-        if self.frame_count < BUFFERPOOL_FRAME_COUNT or self.merge_buffer:
-            self.frame_count += 1
-
-    def at_capacity(self):
-        if self.frame_count != BUFFERPOOL_FRAME_COUNT:
-            return False
-        return True
-
     def is_record_in_pool(self, table_name, record_info: dict) -> bool:
         if record_info.get("is_base_record"):
-            if not (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory:
+            if not (table_name, record_info.get("page_range"),\
+                    record_info.get("base_page"),\
+                    record_info.get("is_base_record")) in self.frame_directory:
                 return False
             return True
         else:
-            if not (table_name, record_info.get("page_range"), record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory:
+            if not (table_name, record_info.get("page_range"),\
+                    record_info.get("tail_page"),\
+                    record_info.get("is_base_record")) in self.frame_directory:
                 return False
             return True
-
 
     def get_page_frame(self, table_name, record_info: dict) -> int:
         if not record_info.get("is_base_record"):
-            return self.frame_directory.get((table_name, record_info.get("page_range"), record_info.get("tail_page"), record_info.get("is_base_record")))
+            return self.frame_directory.get((table_name, \
+                                             record_info.get("page_range"), \
+                                             record_info.get("tail_page"), \
+                                             record_info.get("is_base_record")))
         else:
-            return self.frame_directory.get((table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")))
+            return self.frame_directory.get((table_name, \
+                                             record_info.get("page_range"), \
+                                             record_info.get("base_page"), \
+                                             record_info.get("is_base_record")))
 
     def evict_page(self):
         index = 0
@@ -63,6 +60,7 @@ class Bufferpool:
                 frame_ind = index
             if frame.access_count == min_ct:
                 if frame.time_in_bufferpool >= last_page.time_in_bufferpool:
+                    index += 1
                     continue
                 else:
                     # frame is older
@@ -85,7 +83,7 @@ class Bufferpool:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
                            f"base_page_{base_page_index}.bin"
 
-        if self.at_capacity() and not self.merge_buffer:
+        if self.frame_count == BUFFERPOOL_FRAME_COUNT and not self.merge_buffer:
             frame_index = self.evict_page()
             self.frames[frame_index] = Frame(path_to_page, table_name)
         else:
@@ -99,7 +97,10 @@ class Bufferpool:
         for i in range(num_columns + META_COLUMN_COUNT):
             self.frames[frame_index].all_columns[i].read_from_disk(path_to_page, i)
 
-        self._add_frame_to_directory(table_name, page_range_index, base_page_index, is_base_record, frame_index)
+        self.frame_directory[(table_name, page_range_index, base_page_index, is_base_record)] = frame_index
+        self.frames[frame_index].tuple_key = (table_name, page_range_index, base_page_index, is_base_record)
+        if self.frame_count < BUFFERPOOL_FRAME_COUNT or self.merge_buffer:
+            self.frame_count += 1
         return frame_index
 
     def reload_page(self, frame_index: int, num_columns: int):

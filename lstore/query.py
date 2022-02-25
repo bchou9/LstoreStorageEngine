@@ -20,7 +20,6 @@ class Query:
         else:
             return False
 
-
     def insert(self, *columns):
         if self.table.index.btrees[0] is None:
             for i in range(len(columns)):
@@ -43,7 +42,6 @@ class Query:
             return self.table.write_new_record(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
-
 
     def select(self, key, column, query_columns):
         if column <= self.table.num_columns and column > -1 and len(query_columns) == self.table.num_columns:
@@ -88,7 +86,6 @@ class Query:
             return self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
         else:
             return False
-    
 
     def sum(self, start_range, end_range, aggregate_column_index):
         if aggregate_column_index >= 0 and aggregate_column_index <= self.table.num_columns \

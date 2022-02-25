@@ -11,7 +11,7 @@ db.open('./ECS165')
 #   The second argument is the number of columns
 #   The third argument is determining the which columns will be primay key
 #       Here the first column would be student id and primary key
-grades_table = db.create_table('Grades', 7, 0)
+grades_table = db.create_table('Grades1', 7, 0)
 
 # create a query class for the grades table
 query = Query(grades_table)
