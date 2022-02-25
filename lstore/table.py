@@ -23,17 +23,17 @@ class Table:
         self.num_columns = num_columns
         self.key = key
         self.table_path = path
-        self.bufferpool = bufferpool
-        self.num_records = 0
         self.num_base_records = 0
         self.num_tail_records = 0
+        self.num_records = 0
         self.index = Index(self)
-        self.page_range_data = {}
         self.page_ranges = []
+        self.page_range_data = {}
         self.page_ranges.append(PageRange(num_columns, key, 0))
         self.num_page_ranges = 0
+        self.bufferpool = bufferpool
         self.page_directory = {}
-        if is_new:
+        if is_new == True:
             self._allocate_page_range_to_disk()
         self.record_lock = threading.Lock()
         self.column_names = {
@@ -62,13 +62,14 @@ class Table:
                 "num_updates": 0,
                 "path_to_tail_pages": f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages"
             }
-            self._allocate_new_tail_page(self.num_page_ranges, self.page_range_data[self.num_page_ranges].get("tail_page_count"))
+            self._allocate_new_tail_page(self.num_page_ranges, \
+                                         self.page_range_data[self.num_page_ranges].get("tail_page_count"))
             self.num_page_ranges += 1
 
     def _allocate_new_tail_page(self, page_range_index: int, tail_page_index: int):
         new_tail = open(f"{self.table_path}/page_range_{page_range_index}/tail_pages/tail_page_{tail_page_index}.bin", "wb")
-        if (new_tail is None):
-            return False
+        # if (new_tail is None):
+        #     return False
 
         for i in range(self.num_columns + META_COLUMN_COUNT):
             new_tail.write(bytearray(PAGE_SIZE))
@@ -117,7 +118,6 @@ class Table:
                         continue
                     else:
                         column_update_indices = []
-                        # print(merge_buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[5].read((self.page_directory.get(base_rid)).get('page_index')))
                         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
                             if not merge_buffer.frames[(self.page_directory.get(base_rid))\
                                     .get('base_page')]\
@@ -158,28 +158,28 @@ class Table:
 
     def populate_data_members(self, table_data):
         self.name = table_data["name"]
-        self.key = table_data["key"]
-        self.table_path = table_data["table_path"]
-        self.num_columns = table_data["num_columns"]
-        self.num_records = table_data["num_records"]
-        self.num_base_records = table_data["num_base_records"]
-        self.num_tail_records = table_data["num_tail_records"]
         self.column_names = table_data["column_names"]
         self.num_page_ranges = table_data["num_page_ranges"]
+        self.key = table_data["key"]
+        self.num_base_records = table_data["num_base_records"]
+        self.num_tail_records = table_data["num_tail_records"]
         self.page_range_data = table_data["page_range_data"]
+        self.num_columns = table_data["num_columns"]
+        self.num_records = table_data["num_records"]
+        self.table_path = table_data["table_path"]
 
     def close_table_page_directory(self):
         self.page_directory["table_data"] = {
             "name": self.name,
-            "key": self.key,
-            "table_path": self.table_path,
-            "num_columns": self.num_columns,
-            "num_records": self.num_records,
-            "num_base_records": self.num_base_records,
-            "num_tail_records": self.num_tail_records,
             "column_names": self.column_names,
             "num_page_ranges": self.num_page_ranges,
+            "key": self.key,
+            "num_base_records": self.num_base_records,
+            "num_tail_records": self.num_tail_records,
             "page_range_data": self.page_range_data,
+            "num_columns": self.num_columns,
+            "num_records": self.num_records,
+            "table_path": self.table_path,
         }
 
         page_directory_file = open(f"{self.table_path}/page_directory.pkl", "wb")
@@ -260,7 +260,7 @@ class Table:
         return True
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
-        # Start working with BasePage
+        # Start working with Base
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -273,7 +273,6 @@ class Table:
                                                                 self.page_directory.get(rid).get('base_page'), \
                                                                 self.page_directory.get(rid).get("is_base_record"))]].pin = False
         # Done working with BasePage
-
         new_update_rid = self.new_tail_rid(self.page_directory.get(rid).get('page_range'))
 
         # Start working with TailPage
@@ -316,13 +315,13 @@ class Table:
         self.bufferpool.frames[tail_page_frame_index].dirty_bit = True
         self.bufferpool.frames[tail_page_frame_index].pin = False
 
-        # Start with updating the Base
-        if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
-            self.bufferpool.load_page(self.name, \
-                                      self.num_columns, \
-                                      self.page_directory.get(rid).get('page_range'), \
-                                      self.page_directory.get(rid).get('base_page'), \
-                                      self.page_directory.get(rid).get("is_base_record"))
+        # # Start with updating the Base
+        # if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
+        #     self.bufferpool.load_page(self.name, \
+        #                               self.num_columns, \
+        #                               self.page_directory.get(rid).get('page_range'), \
+        #                               self.page_directory.get(rid).get('base_page'), \
+        #                               self.page_directory.get(rid).get("is_base_record"))
 
         base_page_frame_index = self.bufferpool.frame_directory[(self.name, \
                                                                  self.page_directory.get(rid).get('page_range'), \
@@ -337,6 +336,7 @@ class Table:
             .all_columns[SCHEMA_ENCODING_COLUMN]\
             .write(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], \
                    self.page_directory.get(rid).get('page_index'))
+
         # Stop with updating the Base
         self.bufferpool.frames[base_page_frame_index].dirty_bit = True
         self.bufferpool.frames[base_page_frame_index].pin = False
@@ -413,8 +413,8 @@ class Table:
                   record_info.get("page_range"), \
                   ind_dict.get('tail_page'), \
                   ind_dict.get("is_base_record")))].pin = False
-        # done with tail Page
 
+        # done with tail Page
         self.record_lock.release()
         return Record(all_entries[KEY_COLUMN],
                       self.bufferpool \
