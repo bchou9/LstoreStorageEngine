@@ -88,8 +88,10 @@ class Bufferpool:
         self.frames[frame_index].time_in_bufferpool = datetime.now()
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 
-        for i in range(num_columns + META_COLUMN_COUNT):
-            self.frames[frame_index].all_columns[i].read_from_disk(path_to_page, i)
+        #for i in range(num_columns + META_COLUMN_COUNT):
+        #    self.frames[frame_index].all_columns[i].read_from_disk(path_to_page, i)
+        #read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
+        self.reload_page(frame_index)
 
         self.frame_directory[(table_name, page_range_index, base_page_index, is_base_record)] = frame_index
         self.frames[frame_index].tuple_key = (table_name, page_range_index, base_page_index, is_base_record)
@@ -97,9 +99,10 @@ class Bufferpool:
             self.frame_count += 1
         return frame_index
 
-    def reload_page(self, frame_index: int, num_columns: int):
-        for i in range(num_columns + META_COLUMN_COUNT):
-            self.frames[frame_index].all_columns[i].read_from_disk(self.frames[frame_index].path_to_page_on_disk, i)
+    def reload_page(self, frame_index: int):
+        # for i in range(num_columns + META_COLUMN_COUNT):
+        #     self.frames[frame_index].all_columns[i].read_from_disk(self.frames[frame_index].path_to_page_on_disk, i)
+        read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
 
     def commit_page(self, frame_index):
         if not self.frames[frame_index].dirty_bit:

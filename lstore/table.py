@@ -150,9 +150,7 @@ class Table:
                 if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)):
                     continue
                 else:
-                    self.bufferpool.reload_page(
-                        self.bufferpool.get_page_frame(
-                            self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)), self.num_columns)
+                    self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)))
             del merge_buffer
         self.record_lock.release()
 

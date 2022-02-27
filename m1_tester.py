@@ -4,6 +4,8 @@ from lstore.query import Query
 from random import choice, randint, sample, seed
 
 db = Database()
+db.open('./ECS165')
+
 # Create a table  with 5 columns
 #   Student Id and 4 grades
 #   The first argument is name of the table
@@ -61,8 +63,6 @@ for key in records:
         records[key][i] = value
         query.update(key, *updated_columns)
         record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
-        print(updated_columns)
-        print(record.columns)
         error = False
         for j, column in enumerate(record.columns):
             if column != records[key][j]:
