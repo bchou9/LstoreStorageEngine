@@ -1,5 +1,6 @@
 from lstore.table import Table, Record
 from lstore.index import Index
+from lstore.query import Query
 
 class Transaction:
 
@@ -8,6 +9,7 @@ class Transaction:
     """
     def __init__(self):
         self.queries = []
+        self.table = None
         pass
 
     """
@@ -19,22 +21,29 @@ class Transaction:
     """
     def add_query(self, query, table, *args):
         self.queries.append((query, args))
-        # use grades_table for aborting
+        self.table = table
 
     # If you choose to implement this differently this method must still return True if transaction commits or False on abort
     def run(self):
         for query, args in self.queries:
+            # Only need to roll back if the query type is update
+            valid_rid = self.table.index.locate(0, args[0])[0]
+            if valid_rid is None or list(args)[0]:
+                raise Exception(f"No element with this rid: {valid_rid} in the DB")
+            current_record = self.table.read_record(valid_rid)
+            # Execute query
             result = query(*args)
-            # If the query has failed the transaction should abort
             if result == False:
-                return self.abort()
+                # If the query has failed the transaction should abort
+                return self.abort(query, current_record, valid_rid)
         return self.commit()
 
-    def abort(self):
-        #TODO: do roll-back and any other necessary operations
+    def abort(self, roll_back_op, roll_back_data, roll_back_rid):
+        # Overwrite all the changes with previous data, only when it
+        # is an update() operation
+        if roll_back_op.__name__ == 'update':
+            self.table.update_record(roll_back_data, roll_back_rid)
         return False
 
     def commit(self):
-        # TODO: commit to database
         return True
-
