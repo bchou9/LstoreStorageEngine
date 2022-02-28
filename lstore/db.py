@@ -56,6 +56,8 @@ class Database:
 
     def create_table(self, name: str, num_columns: int, key: int) -> Table:
         if not os.path.isdir(f"{self.root_name}/{name}"):
+            if self.root_name is None:
+                raise Exception("db.open() operation never gets called. Please open the database first.")
             os.mkdir(f"{self.root_name}/{name}")
         else:
             raise Exception(f"Sorry the name {name} is already taken")

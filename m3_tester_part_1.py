@@ -6,6 +6,8 @@ from lstore.transaction_worker import TransactionWorker
 from random import choice, randint, sample, seed
 
 db = Database()
+
+db.open('./ecs165')
 # creating grades table
 grades_table = db.create_table('Grades', 5, 0)
 
@@ -62,6 +64,8 @@ for i in range(num_threads):
 for i in range(num_threads):
     transaction_workers[i].join()
 
+print("Insert Finish")
+
 
 # Check inserted records using select query in the main thread outside workers
 for key in keys:
@@ -71,11 +75,10 @@ for key in keys:
         if column != records[key][i]:
             error = True
     if error:
-        print('select error on', key, ':', record, ', correct:', records[key])
+        print('select error on', key, ':', record.columns, ', correct:', records[key])
     else:
         pass
         # print('select on', key, ':', record)
 print("Select finished")
-
 
 db.close()
