@@ -67,9 +67,6 @@ class Query:
         if valid_rid is None or list(columns)[0]:
             return False
 
-        # Determine whether we should merge or not
-        should_merge = self.table.merge(valid_rid)
-
         current_record = self.table.read_record(valid_rid)
         self.table.index.update(key, current_record.columns, columns)
 
@@ -85,10 +82,8 @@ class Query:
                     continue
                 if not schema_encoding_as_int & (1 << i):
                     current_record_data[i] = 0  # 0 no entry in tail page
-
-            # Merge before update
-            if should_merge:
-                self.table.merge_rec()
+            
+            self.table.merge(valid_rid)
 
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
             return

@@ -1,6 +1,7 @@
 from lstore.config import * 
 from lstore.page import *
 from datetime import datetime
+import threading
 
 class Frame:
     def __init__(self, path_to_page_on_disk, table_name):
@@ -10,7 +11,7 @@ class Frame:
         self.path_to_page_on_disk = path_to_page_on_disk
         self.table_name = table_name
         self.dirty_bit = False
-        self.pin = False
+        self.pin = threading.Lock()
         self.tuple_key = None
 
 class Bufferpool:
@@ -84,7 +85,7 @@ class Bufferpool:
             frame_index = self.frame_count
             self.frames.append(Frame(path_to_page, table_name))
 
-        self.frames[frame_index].pin = True
+        # self.frames[frame_index].pin = True
         self.frames[frame_index].time_in_bufferpool = datetime.now()
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 

@@ -82,13 +82,13 @@ class Table:
         if not self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER == 0:
             return False
         else:
-            # merge_thread = threading.Thread(target=self.__merge)
-            # merge_thread.daemon = True
-            # merge_thread.start()
+            merge_thread = threading.Thread(target=self.__merge)
+            merge_thread.daemon = True
+            merge_thread.start()
             # self.__merge(rid)
             return True
 
-    def merge_rec(self):
+    def __merge(self):
         self.record_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
             if not self.bufferpool.frames[i].dirty_bit:
@@ -142,8 +142,10 @@ class Table:
 
             # commit updated base page to disk
             for bp_frame in updated_base_pages:
+                merge_buffer.frames[bp_frame].pin.acquire()
                 merge_buffer.frames[bp_frame].dirty_bit = True
                 merge_buffer.commit_page(bp_frame)
+                merge_buffer.frames[bp_frame].pin.release()
 
             # load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
@@ -215,6 +217,11 @@ class Table:
                                       (self.page_directory.get(rid)).get('base_page'), \
                                       (self.page_directory.get(rid)).get('is_base_record'))
 
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
+                                                                (self.page_directory.get(rid)).get('page_range'), \
+                                                                (self.page_directory.get(rid)).get('base_page'), \
+                                                                (self.page_directory.get(rid)).get('is_base_record'))]].pin.acquire()
+
         for i in range(len(record.all_columns)):
             self.bufferpool\
                 .frames[self.bufferpool.frame_directory[(self.name, \
@@ -234,7 +241,7 @@ class Table:
         self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
-                                                                (self.page_directory.get(rid)).get('is_base_record'))]].pin = False
+                                                                (self.page_directory.get(rid)).get('is_base_record'))]].pin.release()
         self.record_lock.release()#ZZ
         return True
 
@@ -251,7 +258,7 @@ class Table:
         self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
                                                                 self.page_directory.get(rid).get('page_range'), \
                                                                 self.page_directory.get(rid).get('base_page'), \
-                                                                self.page_directory.get(rid).get("is_base_record"))]].pin = False
+                                                                self.page_directory.get(rid).get("is_base_record"))]].pin.acquire()
         # begin working with Base
 
         self.num_records += 1
@@ -303,9 +310,17 @@ class Table:
                   .get('page_index'))
 
         updated_record.all_columns[RID_COLUMN] = new_update_rid
+
+        self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
+                                                                self.page_directory.get(rid).get('page_range'), \
+                                                                self.page_directory.get(rid).get('base_page'), \
+                                                                self.page_directory.get(rid).get("is_base_record"))]].pin.release()
+
         tail_page_frame_index = self.bufferpool.frame_directory.get((self.name, \
                                                                      self.page_directory.get(new_update_rid).get('page_range'), \
                                                                      self.page_directory.get(new_update_rid).get('tail_page'), False))
+        
+        self.bufferpool.frames[tail_page_frame_index].pin.acquire()
         for i in range(len(updated_record.all_columns)):
             self.bufferpool.frames[tail_page_frame_index]\
                 .all_columns[i]\
@@ -313,7 +328,7 @@ class Table:
                        self.page_directory.get(new_update_rid).get('page_index'))
 
         self.bufferpool.frames[tail_page_frame_index].dirty_bit = True
-        self.bufferpool.frames[tail_page_frame_index].pin = False
+        self.bufferpool.frames[tail_page_frame_index].pin.release()
 
         # # Start with updating the Base
         # if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
@@ -327,7 +342,7 @@ class Table:
                                                                  self.page_directory.get(rid).get('page_range'), \
                                                                  self.page_directory.get(rid).get('base_page'), \
                                                                  self.page_directory.get(rid).get("is_base_record"))]
-
+        self.bufferpool.frames[base_page_frame_index].pin.acquire()
         self.bufferpool.frames[base_page_frame_index]\
             .all_columns[INDIRECTION]\
             .write(new_update_rid, \
@@ -339,7 +354,7 @@ class Table:
 
         # end with updating the Base
         self.bufferpool.frames[base_page_frame_index].dirty_bit = True
-        self.bufferpool.frames[base_page_frame_index].pin = False
+        self.bufferpool.frames[base_page_frame_index].pin.release()
         self.page_range_data[self.page_directory.get(rid).get('page_range')]['num_updates'] += 1
         self.record_lock.release()#ZZ
         return True
@@ -362,10 +377,15 @@ class Table:
                                                            record_info.get("base_page"), \
                                                            record_info.get("is_base_record")))
 
+        # Pin Page while reading
+        self.bufferpool.frames[frame_index].pin.acquire()
+
         for col in range(self.num_columns + META_COLUMN_COUNT):
             all_entries.append(self.bufferpool.frames[frame_index].all_columns[col].read(record_info.get("page_index")))
 
-        self.bufferpool.frames[frame_index].pin = False
+        # Unpin Page once done
+        self.bufferpool.frames[frame_index].pin.release()
+
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODING_COLUMN]:
             self.record_lock.release()
@@ -390,6 +410,15 @@ class Table:
                                       record_info.get("page_range"), \
                                       ind_dict.get('tail_page'), \
                                       ind_dict.get("is_base_record"))
+        
+        # Pin page while accessing it
+        self.bufferpool.frames[self \
+            .bufferpool \
+            .frame_directory \
+            .get((self.name, \
+                  record_info.get("page_range"), \
+                  ind_dict.get('tail_page'), \
+                  ind_dict.get("is_base_record")))].pin.acquire()
 
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODING_COLUMN] & (1 << i - META_COLUMN_COUNT) > 0:
@@ -406,13 +435,14 @@ class Table:
                 .all_columns[index]\
                 .read(ind_dict.get('page_index'))
 
+        # Unpin Page once done
         self.bufferpool.frames[self \
             .bufferpool \
             .frame_directory \
             .get((self.name, \
                   record_info.get("page_range"), \
                   ind_dict.get('tail_page'), \
-                  ind_dict.get("is_base_record")))].pin = False
+                  ind_dict.get("is_base_record")))].pin.release()
 
         # done with tail Page
         self.record_lock.release()
