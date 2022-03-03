@@ -29,7 +29,7 @@ class Page:
 def read_from_disk(path_to_page: str, all_columns: list) -> bool:
     bin_file = open(path_to_page, "rb")
     for i in range(len(all_columns)):
-        bin_file.seek(i * PAGE_SIZE)
+        # bin_file.seek(i * PAGE_SIZE)
         all_columns[i].data = bytearray(bin_file.read(PAGE_SIZE))
     bin_file.close()
     return True
@@ -39,3 +39,11 @@ def write_to_disk(path_to_page: str, all_columns: list):
     for i in range(len(all_columns)):
         bin_file.write(all_columns[i].data)
     bin_file.close()
+
+    # print(path_to_page)
+    # for i in range(len(all_columns)):
+    #     print(f"Col #{i + 1}", end=': ')
+    #     for j in range(ENTRIES_PER_PAGE):
+    #         print(int.from_bytes(all_columns[i].data[j * PAGE_RECORD_SIZE:(j * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)], "big"), end=" ")
+    #     print('')
+        

@@ -23,14 +23,13 @@ class Bufferpool:
         self.merge_buffer = False
 
     def is_record_in_pool(self, table_name, record_info: dict) -> bool:
+        # print("Record is: ", (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")))
         if record_info.get("is_base_record"):
-            return (table_name, record_info.get("page_range"),
-                    record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory
+            return (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory
             #     return False
             # return True
         else:
-            return (table_name, record_info.get("page_range"),
-                    record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory
+            return (table_name, record_info.get("page_range"), record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory
             #     return False
             # return True
 
@@ -55,30 +54,33 @@ class Bufferpool:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
                            f"base_page_{base_page_index}.bin"
 
+        # print(path_to_page)
         if self.frame_count == BUFFERPOOL_FRAME_COUNT and not self.merge_buffer:
+            # Evict a frame
             index = 0
             frame_index = 0
             last_page = self.frames[0]
-            min_ct = last_page.access_count
+            min_time = last_page.time_in_bufferpool
 
             for frame in self.frames:
-                if frame.access_count < min_ct:
-                    min_ct = frame.access_count
+                if frame.time_in_bufferpool < min_time:
+                    min_time = frame.time_in_bufferpool
                     last_page = frame
                     frame_index = index
-                if frame.access_count == min_ct:
-                    if frame.time_in_bufferpool >= last_page.time_in_bufferpool:
+                if frame.time_in_bufferpool == min_time:
+                    if frame.access_count >= last_page.access_count:
                         index += 1
                         continue
                     else:
-                        # frame is older
-                        min_ct = frame.access_count
+                        # frame has less access count
+                        min_time = frame.time_in_bufferpool
                         last_page = frame
                         frame_index = index
                 index += 1
 
             if last_page.dirty_bit == True:
                 write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
+                self.frames[frame_index].dirty_bit = False
             del self.frame_directory[last_page.tuple_key]
             self.frames[frame_index] = Frame(path_to_page, table_name)
         else:
@@ -111,6 +113,14 @@ class Bufferpool:
         else:
             write_to_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
             self.frames[frame_index].dirty_bit = False
+        
+        # print(f"Should be this: {[d.data for d in self.frames[frame_index].all_columns]}")
+        # to_print = open(self.frames[frame_index].path_to_page_on_disk, "rb")
+        # print_data = to_print.read()
+        # for i in range(ENTRIES_PER_PAGE * len(self.frames[frame_index].all_columns)):
+        #     print(int.from_bytes(print_data[i * PAGE_RECORD_SIZE:(i * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)], "big"), end=" ")
+        #     if i != 0 and i % ENTRIES_PER_PAGE == 0:
+        #         print('')
 
     def commit_all_frames(self):
         for i in range(len(self.frames)):
