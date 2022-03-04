@@ -80,7 +80,7 @@ for key in records:
                   ':', record.columns, ', correct:', records[key])
         else:
             pass
-            # print('update on', original, 'and', updated_columns, ':', record)
+            # print('update on', original, 'and', updated_columns, ':', record.columns)
         updated_columns[i] = None
 print("Update finished")
 
@@ -92,8 +92,10 @@ for c in range(0, grades_table.num_columns):
         # calculate the sum form test directory
         column_sum = sum(
             map(lambda key: records[key][c], keys[r[0]: r[1] + 1]))
-        result = query.sum(keys[r[0]], keys[r[1]], c)
+        result, temp = query.sum(keys[r[0]], keys[r[1]], c)
         if column_sum != result:
+            # print(f"All TEST values are\n{[records[k][c] for k in (keys[r[0]: r[1] + 1])]}")
+            # print(f"All MY values are\n{temp}")
             print('sum error on [', keys[r[0]], ',', keys[r[1]],
                   ']: ', result, ', correct: ', column_sum)
         else:
