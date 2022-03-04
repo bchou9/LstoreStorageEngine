@@ -7,7 +7,7 @@ from random import choice, randint, sample, seed
 
 db = Database()
 
-db.open('./ecs165')
+db.open('./ECS165')
 # creating grades table
 grades_table = db.create_table('Grades', 5, 0)
 

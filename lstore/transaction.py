@@ -25,11 +25,13 @@ class Transaction:
     # If you choose to implement this differently this method must still return True if transaction commits or False on abort
     def run(self):
         for query, args in self.queries:
-            # Only need to roll back if the query type is update
-            valid_rid = self.table.index.locate(0, args[0])[0]
-            if valid_rid is None or list(args)[0]:
-                raise Exception(f"No element with this rid: {valid_rid} in the DB")
-            current_record = self.table.read_record(valid_rid)
+            valid_rid, current_record = None, None
+            if query.__name__ == 'update':
+                # Only need to roll back if the query type is update
+                valid_rid = self.table.index.locate(0, args[0])[0]
+                if valid_rid is None or list(args)[0]:
+                    raise Exception(f"No element with this rid: {valid_rid} in the DB")
+                current_record = self.table.read_record(valid_rid)
             # Execute query
             result = query(*args)
             if result == False:

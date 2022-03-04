@@ -203,7 +203,7 @@ class Table:
         return rid
 
     def write_new_record(self, record: Record, rid: int) -> bool:
-        self.record_lock.acquire() #ZZ
+        self.record_lock.acquire()
         if not self.bufferpool.is_record_in_pool(self.name, (self.page_directory.get(rid))):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -236,7 +236,7 @@ class Table:
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
                                                                 (self.page_directory.get(rid)).get('is_base_record'))]].pin.release()
-        self.record_lock.release()#ZZ
+        self.record_lock.release()
         return True
 
     def update_record(self, updated_record: Record, rid: int) -> bool:

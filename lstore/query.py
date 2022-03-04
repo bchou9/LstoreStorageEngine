@@ -8,7 +8,8 @@ import threading
 
 class Query:
     def __init__(self, table):
-        self.table = table     
+        self.table = table
+        self.lock = threading.Lock() 
 
     def delete(self, key):
         rid = self.table.index.locate(0, key)[0]
@@ -29,6 +30,7 @@ class Query:
             return False
             
         if len(list(columns)) == self.table.num_columns:
+            self.lock.acquire()
             for col in columns:
                 if col is None:
                     return False
@@ -39,12 +41,14 @@ class Query:
                 else:
                     val = self.table.index.btrees[i].get(columns[i])
                     val.append(new_rid)
+            self.lock.release()
             return self.table.write_new_record(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
 
     def select(self, key, column, query_columns):
         if -1 < column <= self.table.num_columns == len(query_columns):
+            self.lock.acquire()
             rids = self.table.index.locate(column, key)
             record_return_list = []
             for rid in rids:
@@ -57,7 +61,9 @@ class Query:
                             continue
                     record_return_list.append(selected_record)
                 else:
+                    self.lock.release()
                     return False
+            self.lock.release()
             return record_return_list
         else:
             return False
@@ -72,6 +78,7 @@ class Query:
         # self.table.index.update(key, current_record.columns, columns)
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
+            self.lock.acquire()
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
@@ -86,6 +93,7 @@ class Query:
 
             
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
+            self.lock.release()
             return
         else:
             return False
