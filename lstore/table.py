@@ -100,7 +100,7 @@ class Table:
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
-
+            # Check if all the resources are available to merge
             try: 
                 # load base page into buffer
                 for bp_index in range(BASE_PAGE_COUNT):
@@ -109,6 +109,7 @@ class Table:
                 for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
                     merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
             except:
+                # Process is still working, wait for next round when all the resources are available
                 del merge_buffer
                 self.record_lock.release()
                 return
@@ -149,12 +150,14 @@ class Table:
             # load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
                 page_dir_index = (bp + pr_index * (ENTRIES_PER_PAGE - 1))
+                # Check if all the resources are available to merge
                 try:
                     if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(page_dir_index)):
                         continue
                     else:
                         self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(page_dir_index)))
                 except:
+                    # Process is still working, wait for next round when all the resources are available
                     del merge_buffer
                     self.record_lock.release()
                     return
