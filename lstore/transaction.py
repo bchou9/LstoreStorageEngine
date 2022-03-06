@@ -26,23 +26,27 @@ class Transaction:
     def run(self):
         for query, args in self.queries:
             valid_rid, current_record = None, None
-            if query.__name__ == 'update':
+            if query.__name__ == 'insert':
+                valid_rid = self.table.num_records
+            if query.__name__ == 'update' or query.__name__ == 'delete':
                 # Only need to roll back if the query type is update
                 valid_rid = self.table.index.locate(0, args[0])[0]
-                if valid_rid is None or list(args)[0]:
+                if valid_rid is None:
                     raise Exception(f"No element with this rid: {valid_rid} in the DB")
                 current_record = self.table.read_record(valid_rid)
             # Execute query
             result = query(*args)
             if result == False:
                 # If the query has failed the transaction should abort
-                return self.abort(query, current_record, valid_rid)
+                return self.abort(query, valid_rid, current_record)
         return self.commit()
 
-    def abort(self, roll_back_op, roll_back_data, roll_back_rid):
+    def abort(self, roll_back_op, roll_back_rid, roll_back_data=None):
         # Overwrite all the changes with previous data, only when it
         # is an update() operation
-        if roll_back_op.__name__ == 'update':
+        if roll_back_op.__name__ == 'insert':
+            pass
+        if roll_back_op.__name__ == 'update' or roll_back_op.__name__ == 'delete':
             self.table.update_record(roll_back_data, roll_back_rid)
         return False
 

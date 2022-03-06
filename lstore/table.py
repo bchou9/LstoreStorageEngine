@@ -79,13 +79,13 @@ class Table:
         return True
 
     def merge(self, rid: int):
-        if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') != MERGE_COUNT_TRIGGER:
+        if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') >= MERGE_COUNT_TRIGGER:
             return False
         else:
-            # merge_thread = threading.Thread(target=self.__merge)
-            # merge_thread.daemon = True
-            # merge_thread.start()
-            self.__merge()
+            merge_thread = threading.Thread(target=self.__merge)
+            merge_thread.daemon = True
+            merge_thread.start()
+            # self.__merge()
             return True
 
     def __merge(self):
@@ -101,12 +101,17 @@ class Table:
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
 
-            # load base page into buffer
-            for bp_index in range(BASE_PAGE_COUNT):
-                merge_buffer.load_page(self.name, self.num_columns, pr_index, bp_index, True)
-            # load tail page into buffer
-            for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
-                merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
+            try: 
+                # load base page into buffer
+                for bp_index in range(BASE_PAGE_COUNT):
+                    merge_buffer.load_page(self.name, self.num_columns, pr_index, bp_index, True)
+                # load tail page into buffer
+                for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
+                    merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
+            except:
+                del merge_buffer
+                self.record_lock.release()
+                return
 
             # traverse in reverse order, use base rid to update base page record and add to log
             updated_records = {}
@@ -143,10 +148,16 @@ class Table:
 
             # load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
-                if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)):
-                    continue
-                else:
-                    self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(bp * ENTRIES_PER_PAGE)))
+                page_dir_index = (bp + pr_index * (ENTRIES_PER_PAGE - 1))
+                try:
+                    if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(page_dir_index)):
+                        continue
+                    else:
+                        self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(page_dir_index)))
+                except:
+                    del merge_buffer
+                    self.record_lock.release()
+                    return
             del merge_buffer
         self.record_lock.release()
 
@@ -310,27 +321,16 @@ class Table:
         
         self.bufferpool.frames[tail_page_frame_index].pin.acquire()
         for i in range(len(updated_record.all_columns)):
-            self.bufferpool.frames[tail_page_frame_index]\
-                .all_columns[i]\
-                .write(updated_record.all_columns[i], \
-                       self.page_directory.get(new_update_rid).get('page_index'))
+            self.bufferpool.frames[tail_page_frame_index].all_columns[i].write(updated_record.all_columns[i], self.page_directory.get(new_update_rid).get('page_index'))
 
         self.bufferpool.frames[tail_page_frame_index].dirty_bit = True
         self.bufferpool.frames[tail_page_frame_index].pin.release()
 
-        base_page_frame_index = self.bufferpool.frame_directory[(self.name, \
-                                                                 self.page_directory.get(rid).get('page_range'), \
-                                                                 self.page_directory.get(rid).get('base_page'), \
-                                                                 self.page_directory.get(rid).get("is_base_record"))]
+        base_page_frame_index = self.bufferpool.frame_directory[(self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))]
+        
         self.bufferpool.frames[base_page_frame_index].pin.acquire()
-        self.bufferpool.frames[base_page_frame_index]\
-            .all_columns[INDIRECTION]\
-            .write(new_update_rid, \
-                   self.page_directory.get(rid).get('page_index'))
-        self.bufferpool.frames[base_page_frame_index]\
-            .all_columns[SCHEMA_ENCODING_COLUMN]\
-            .write(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], \
-                   self.page_directory.get(rid).get('page_index'))
+        self.bufferpool.frames[base_page_frame_index].all_columns[INDIRECTION].write(new_update_rid, self.page_directory.get(rid).get('page_index'))
+        self.bufferpool.frames[base_page_frame_index].all_columns[SCHEMA_ENCODING_COLUMN].write(updated_record.all_columns[SCHEMA_ENCODING_COLUMN], self.page_directory.get(rid).get('page_index'))
 
         # end with updating the Base
         self.bufferpool.frames[base_page_frame_index].dirty_bit = True

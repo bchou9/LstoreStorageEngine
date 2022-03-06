@@ -29,7 +29,7 @@ seed(3562901)
 for i in range(0, number_of_records):
     key = 92106429 + i
     keys.append(key)
-    records[key] = [key, randint(0, 20), randint(0, 20), randint(0, 20), randint(0, 20)]
+    records[key] = [key, randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20)]
 
 transaction_workers = []
 transactions = []
@@ -41,12 +41,12 @@ for i in range(num_threads):
     transaction_workers.append(TransactionWorker())
 
 
-
-for i in range(0, number_of_records):
-    key = 92106429 + i
-    keys.append(key)
-    records[key] = [key, randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20)]
-    q = Query(grades_table)
+# WHY REPOPULATE AGAIN? [This piece of code doesn't do anything]
+# for i in range(0, number_of_records):
+#     key = 92106429 + i
+#     keys.append(key)
+#     records[key] = [key, randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20)]
+#     q = Query(grades_table)
 
 
 # x update on every column

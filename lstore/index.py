@@ -30,8 +30,7 @@ class Index:
         all_rids_in_range =  self.btrees[column].values(min=begin,max=end)
         rids = []
         for rid in all_rids_in_range:
-            for r in rid:
-                rids.append(r)
+            rids.extend(rid)
         return rids
 
     def delete(self, columns):
