@@ -42,11 +42,13 @@ class Transaction:
         return self.commit()
 
     def abort(self, roll_back_op, roll_back_rid, roll_back_data=None):
-        # Overwrite all the changes with previous data, only when it
-        # is an update() operation
+        # Overwrite all the changes with previous data, only when the thread aborted
         if roll_back_op.__name__ == 'insert':
-            pass
+            log_file = open('./ECS165/log.txt', 'a')
+            log_file.write(f"THREAD ABORTED: Command [ Insert rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
         if roll_back_op.__name__ == 'update' or roll_back_op.__name__ == 'delete':
+            log_file = open('./ECS165/log.txt', 'a')
+            log_file.write(f"THREAD ABORTED: Command [ {roll_back_op.__name__.capitalize()} rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
             self.table.update_record(roll_back_data, roll_back_rid)
         return False
 
