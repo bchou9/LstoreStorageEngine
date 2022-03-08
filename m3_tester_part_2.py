@@ -18,7 +18,7 @@ records = {}
 
 number_of_records = 1000
 number_of_transactions = 100
-number_of_operations_per_record = 10
+number_of_operations_per_record = 5
 num_threads = 8
 
 keys = []

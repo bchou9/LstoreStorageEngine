@@ -9,8 +9,7 @@ import threading
 class Query:
     def __init__(self, table):
         self.table = table
-        self.shared_lock = threading.Lock() 
-        self.exclusive_lock = threading.Lock() 
+        self.lock = threading.Lock() 
 
     def delete(self, key):
         rid = self.table.index.locate(0, key)[0]
@@ -31,7 +30,7 @@ class Query:
             return False
             
         if len(list(columns)) == self.table.num_columns:
-            self.exclusive_lock.acquire()
+            self.lock.acquire()
             for col in columns:
                 if col is None:
                     return False
@@ -42,7 +41,7 @@ class Query:
                 else:
                     val = self.table.index.btrees[i].get(columns[i])
                     val.append(new_rid)
-            self.exclusive_lock.release()
+            self.lock.release()
             return self.table.write_new_record(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
@@ -50,10 +49,10 @@ class Query:
     def select(self, key, column, query_columns):
         if -1 < column <= self.table.num_columns == len(query_columns):
             # Follow no-wait 2PL locking
-            if self.exclusive_lock.locked():
-                return False
-            self.shared_lock.acquire()
             rids = self.table.index.locate(column, key)
+            # if self.exclusive_lock.locked():
+            #     return False
+            # self.shared_lock.acquire()
             record_return_list = []
             for rid in rids:
                 selected_record = self.table.read_record(rid)
@@ -65,9 +64,9 @@ class Query:
                             continue
                     record_return_list.append(selected_record)
                 else:
-                    self.shared_lock.release()
+                    # self.shared_lock.release()
                     return False
-            self.shared_lock.release()
+            # self.shared_lock.release()
             return record_return_list
         else:
             return False
@@ -83,9 +82,9 @@ class Query:
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
             # Follow no-wait 2PL locking
-            if self.exclusive_lock.locked():
-                return False
-            self.exclusive_lock.acquire()
+            # if self.exclusive_lock.locked():
+            #     return False
+            # self.exclusive_lock.acquire()
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
@@ -99,7 +98,7 @@ class Query:
                     current_record_data[i] = 0  # 0 no entry in tail page
 
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
-            self.exclusive_lock.release()
+            # self.exclusive_lock.release()
             return
         else:
             return False

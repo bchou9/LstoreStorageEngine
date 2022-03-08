@@ -33,9 +33,10 @@ class Table:
         self.num_page_ranges = 0
         self.bufferpool = bufferpool
         self.page_directory = {}
+        self.lock_map = {}
         if is_new == True:
             self._allocate_page_range_to_disk()
-        self.record_lock = threading.Lock()
+        self.merge_lock = threading.Lock()
         self.column_names = {
             0: 'Indirection',
             1: 'RID',
@@ -89,7 +90,7 @@ class Table:
             return True
 
     def __merge(self):
-        self.record_lock.acquire()
+        self.merge_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
             if not self.bufferpool.frames[i].dirty_bit:
                 continue
@@ -111,7 +112,7 @@ class Table:
             except:
                 # Process is still working, wait for next round when all the resources are available
                 del merge_buffer
-                self.record_lock.release()
+                self.merge_lock.release()
                 return
 
             # traverse in reverse order, use base rid to update base page record and add to log
@@ -159,10 +160,10 @@ class Table:
                 except:
                     # Process is still working, wait for next round when all the resources are available
                     del merge_buffer
-                    self.record_lock.release()
+                    self.merge_lock.release()
                     return
             del merge_buffer
-        self.record_lock.release()
+        self.merge_lock.release()
 
     def populate_data_members(self, table_data):
         self.name = table_data["name"]
@@ -217,7 +218,7 @@ class Table:
         return rid
 
     def write_new_record(self, record: Record, rid: int) -> bool:
-        self.record_lock.acquire()
+        self.merge_lock.acquire()
         if not self.bufferpool.is_record_in_pool(self.name, (self.page_directory.get(rid))):
             self.bufferpool.load_page(self.name, \
                                       self.num_columns, \
@@ -250,11 +251,11 @@ class Table:
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
                                                                 (self.page_directory.get(rid)).get('is_base_record'))]].pin.release()
-        self.record_lock.release()
+        self.merge_lock.release()
         return True
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
-        self.record_lock.acquire() #ZZ
+        self.merge_lock.acquire() #ZZ
         # begin working with Base
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
             self.bufferpool.load_page(self.name, \
@@ -339,11 +340,11 @@ class Table:
         self.bufferpool.frames[base_page_frame_index].dirty_bit = True
         self.bufferpool.frames[base_page_frame_index].pin.release()
         self.page_range_data[self.page_directory.get(rid).get('page_range')]['num_updates'] += 1
-        self.record_lock.release()
+        self.merge_lock.release()
         return True
 
     def read_record(self, rid) -> Record:
-        self.record_lock.acquire()
+        self.merge_lock.acquire()
         record_info = self.page_directory.get(rid)
         all_entries = []
 
@@ -371,14 +372,14 @@ class Table:
 
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODING_COLUMN]:
-            self.record_lock.release()
+            self.merge_lock.release()
             return Record(all_entries[KEY_COLUMN], \
                           rid, \
                           rid, \
                           all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
         if record_info.get('tps') == self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")):
-            self.record_lock.release()
+            self.merge_lock.release()
             return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
         ind_dict = self.page_directory.get(self.bufferpool.frames[frame_index]\
@@ -428,7 +429,7 @@ class Table:
                   ind_dict.get("is_base_record")))].pin.release()
 
         # done with tail Page
-        self.record_lock.release()
+        self.merge_lock.release()
         return Record(all_entries[KEY_COLUMN],
                       self.bufferpool \
                       .frames[frame_index] \

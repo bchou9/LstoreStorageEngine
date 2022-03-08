@@ -1,5 +1,6 @@
 from lstore.table import Table, Record
 from lstore.index import Index
+from lstore.config import GREEN, BOLD, UNDERLINE, END
 import threading
 
 class TransactionWorker:
@@ -26,6 +27,7 @@ class TransactionWorker:
         self.thread = threading.Thread(target=self.__run)
         self.thread.daemon = False # Do not run it in the background
         self.thread.start()
+        print(f"{BOLD}Worker Created:{END} Start running a worker")
         return
         # here you need to create a thread and call __run
     
@@ -34,6 +36,7 @@ class TransactionWorker:
     Waits for the worker to finish
     """
     def join(self):
+        print(f"{BOLD}{GREEN}Worker Finished:{END} Waiting for other workers... {UNDERLINE}(This may take some time){END}")
         self.thread.join()
         return
 
