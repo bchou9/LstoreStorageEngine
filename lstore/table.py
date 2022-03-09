@@ -86,7 +86,6 @@ class Table:
             merge_thread = threading.Thread(target=self.__merge)
             merge_thread.daemon = True
             merge_thread.start()
-            # self.__merge()
             return True
 
     def __merge(self):
