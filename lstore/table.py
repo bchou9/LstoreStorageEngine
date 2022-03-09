@@ -83,10 +83,10 @@ class Table:
         if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') >= MERGE_COUNT_TRIGGER:
             return False
         else:
-            merge_thread = threading.Thread(target=self.__merge)
-            merge_thread.daemon = True
-            merge_thread.start()
-            # self.__merge()
+            # merge_thread = threading.Thread(target=self.__merge)
+            # merge_thread.daemon = True
+            # merge_thread.start()
+            self.__merge()
             return True
 
     def __merge(self):
@@ -150,7 +150,7 @@ class Table:
 
             # load back update base page from disk to update buffer pool
             for bp in updated_base_pages:
-                page_dir_index = (bp + pr_index * (ENTRIES_PER_PAGE - 1))
+                page_dir_index = (bp + pr_index * (ENTRIES_PER_PAGE))
                 # Check if all the resources are available to merge
                 try:
                     if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(page_dir_index)):
@@ -378,9 +378,9 @@ class Table:
                           rid, \
                           all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
-        if record_info.get('tps') == self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")):
-            self.merge_lock.release()
-            return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
+        # if record_info.get('tps') == self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")):
+        #     self.merge_lock.release()
+        #     return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
         ind_dict = self.page_directory.get(self.bufferpool.frames[frame_index]\
                                            .all_columns[INDIRECTION]\
@@ -396,10 +396,7 @@ class Table:
                                       ind_dict.get("is_base_record"))
         
         # Pin page while accessing it
-        self.bufferpool.frames[self \
-            .bufferpool \
-            .frame_directory \
-            .get((self.name, \
+        self.bufferpool.frames[self.bufferpool.frame_directory.get((self.name, \
                   record_info.get("page_range"), \
                   ind_dict.get('tail_page'), \
                   ind_dict.get("is_base_record")))].pin.acquire()

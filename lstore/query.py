@@ -76,9 +76,8 @@ class Query:
         if valid_rid is None or list(columns)[0]:
             return False
 
-        self.table.merge(valid_rid)
-        current_record = self.table.read_record(valid_rid)
-        self.table.index.update(key, current_record.columns, columns)
+        # current_record = self.table.read_record(valid_rid)
+        # self.table.index.update(key, current_record.columns, columns)
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
             # Follow no-wait 2PL locking
@@ -96,8 +95,11 @@ class Query:
                     continue
                 elif not schema_encoding_as_int & (1 << i):
                     current_record_data[i] = 0  # 0 no entry in tail page
-
+                else:
+                    continue
+            
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
+            self.table.merge(valid_rid)
             # self.exclusive_lock.release()
             return
         else:
@@ -107,12 +109,10 @@ class Query:
         if 0 <= aggregate_column_index <= self.table.num_columns \
                 and start_range >= 0 and end_range >= 0:
             sum = 0
-            temp = []
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
             for rid in all_keys_in_range:
                 sum += self.table.read_record(rid).columns[aggregate_column_index]
-                temp.append(self.table.read_record(rid).columns[aggregate_column_index])
-            return sum, temp
+            return sum
         else:
             return False
 

@@ -77,7 +77,6 @@ class Index:
                             val = self.btrees[i].get(newcol[i])
                             val.append(rid)
                     else:
-                        #print("why does this happen???")
                         pass
                         
 
