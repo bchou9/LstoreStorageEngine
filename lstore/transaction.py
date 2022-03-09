@@ -32,7 +32,7 @@ class Transaction:
                 valid_rid = 'insert'
             if query.__name__ == 'select':
                 valid_rid = self.table.index.locate(0, args[0])[0]
-            if query.__name__ == 'update' or query.__name__ == 'delete':
+            if EDIT_TRANS:
                 # Only need to roll back if the query type is update
                 valid_rid = self.table.index.locate(0, args[0])[0]
                 if valid_rid is None:

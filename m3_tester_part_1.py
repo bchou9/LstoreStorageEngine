@@ -2,11 +2,13 @@ from lstore.db import Database
 from lstore.query import Query
 from lstore.transaction import Transaction
 from lstore.transaction_worker import TransactionWorker
-
 from random import choice, randint, sample, seed
+import shutil
 
+path = './ECS165'
+shutil.rmtree(path)
 db = Database()
-db.open('./ECS165')
+db.open(path)
 
 # creating grades table
 grades_table = db.create_table('Grades', 5, 0)
