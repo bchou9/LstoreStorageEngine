@@ -48,11 +48,7 @@ class Query:
 
     def select(self, key, column, query_columns):
         if -1 < column <= self.table.num_columns == len(query_columns):
-            # Follow no-wait 2PL locking
             rids = self.table.index.locate(column, key)
-            # if self.exclusive_lock.locked():
-            #     return False
-            # self.shared_lock.acquire()
             record_return_list = []
             for rid in rids:
                 selected_record = self.table.read_record(rid)
@@ -64,9 +60,7 @@ class Query:
                             continue
                     record_return_list.append(selected_record)
                 else:
-                    # self.shared_lock.release()
                     return False
-            # self.shared_lock.release()
             return record_return_list
         else:
             return False
@@ -76,14 +70,7 @@ class Query:
         if valid_rid is None or list(columns)[0]:
             return False
 
-        # current_record = self.table.read_record(valid_rid)
-        # self.table.index.update(key, current_record.columns, columns)
-
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
-            # Follow no-wait 2PL locking
-            # if self.exclusive_lock.locked():
-            #     return False
-            # self.exclusive_lock.acquire()
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
@@ -100,7 +87,6 @@ class Query:
             
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
             self.table.merge(valid_rid)
-            # self.exclusive_lock.release()
             return
         else:
             return False

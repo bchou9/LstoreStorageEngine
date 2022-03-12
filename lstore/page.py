@@ -21,7 +21,6 @@ class Page:
 def read_from_disk(path_to_page: str, all_columns: list) -> bool:
     bin_file = open(path_to_page, "rb")
     for i in range(len(all_columns)):
-        # bin_file.seek(i * PAGE_SIZE)
         all_columns[i].data = bytearray(bin_file.read(PAGE_SIZE))
     bin_file.close()
     return True

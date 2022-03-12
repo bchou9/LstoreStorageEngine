@@ -69,8 +69,6 @@ class Table:
 
     def _allocate_new_tail_page(self, page_range_index: int, tail_page_index: int):
         new_tail = open(f"{self.table_path}/page_range_{page_range_index}/tail_pages/tail_page_{tail_page_index}.bin", "wb")
-        # if (new_tail is None):
-        #     return False
 
         for i in range(self.num_columns + META_COLUMN_COUNT):
             new_tail.write(bytearray(PAGE_SIZE))
@@ -80,12 +78,9 @@ class Table:
         return True
 
     def merge(self, rid: int):
-        if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') >= MERGE_COUNT_TRIGGER:
+        if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER != 0:
             return False
         else:
-            # merge_thread = threading.Thread(target=self.__merge)
-            # merge_thread.daemon = True
-            # merge_thread.start()
             self.__merge()
             return True
 
@@ -255,7 +250,7 @@ class Table:
         return True
 
     def update_record(self, updated_record: Record, rid: int) -> bool:
-        self.merge_lock.acquire() #ZZ
+        self.merge_lock.acquire()
         # begin working with Base
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
             self.bufferpool.load_page(self.name, \
@@ -378,10 +373,6 @@ class Table:
                           rid, \
                           all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
 
-        # if record_info.get('tps') == self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(record_info.get("page_index")):
-        #     self.merge_lock.release()
-        #     return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
-
         ind_dict = self.page_directory.get(self.bufferpool.frames[frame_index]\
                                            .all_columns[INDIRECTION]\
                                            .read(record_info.get("page_index")))
@@ -432,5 +423,3 @@ class Table:
                       .frames[frame_index] \
                       .all_columns[INDIRECTION] \
                       .read(record_info.get("page_index")), rid, all_entries[SCHEMA_ENCODING_COLUMN], user_cols)
-
-    

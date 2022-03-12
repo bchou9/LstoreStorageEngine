@@ -23,15 +23,10 @@ class Bufferpool:
         self.merge_buffer = False
 
     def is_record_in_pool(self, table_name, record_info: dict) -> bool:
-        # print("Record is: ", (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")))
         if record_info.get("is_base_record"):
             return (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory
-            #     return False
-            # return True
         else:
             return (table_name, record_info.get("page_range"), record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory
-            #     return False
-            # return True
 
     def get_page_frame(self, table_name, record_info: dict) -> int:
         if not record_info.get("is_base_record"):
@@ -54,7 +49,6 @@ class Bufferpool:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
                            f"base_page_{base_page_index}.bin"
 
-        # print(path_to_page)
         if self.frame_count == BUFFERPOOL_FRAME_COUNT and not self.merge_buffer:
             # Evict a frame
             index = 0
@@ -87,13 +81,9 @@ class Bufferpool:
             frame_index = self.frame_count
             self.frames.append(Frame(path_to_page, table_name))
 
-        # self.frames[frame_index].pin = True
         self.frames[frame_index].time_in_bufferpool = datetime.now()
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 
-        #for i in range(num_columns + META_COLUMN_COUNT):
-        #    self.frames[frame_index].all_columns[i].read_from_disk(path_to_page, i)
-        #read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
         self.reload_page(frame_index)
 
         self.frame_directory[(table_name, page_range_index, base_page_index, is_base_record)] = frame_index
@@ -103,8 +93,6 @@ class Bufferpool:
         return frame_index
 
     def reload_page(self, frame_index: int):
-        # for i in range(num_columns + META_COLUMN_COUNT):
-        #     self.frames[frame_index].all_columns[i].read_from_disk(self.frames[frame_index].path_to_page_on_disk, i)
         read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
 
     def commit_page(self, frame_index):
@@ -113,14 +101,6 @@ class Bufferpool:
         else:
             write_to_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
             self.frames[frame_index].dirty_bit = False
-        
-        # print(f"Should be this: {[d.data for d in self.frames[frame_index].all_columns]}")
-        # to_print = open(self.frames[frame_index].path_to_page_on_disk, "rb")
-        # print_data = to_print.read()
-        # for i in range(ENTRIES_PER_PAGE * len(self.frames[frame_index].all_columns)):
-        #     print(int.from_bytes(print_data[i * PAGE_RECORD_SIZE:(i * PAGE_RECORD_SIZE + PAGE_RECORD_SIZE)], "big"), end=" ")
-        #     if i != 0 and i % ENTRIES_PER_PAGE == 0:
-        #         print('')
 
     def commit_all_frames(self):
         for i in range(len(self.frames)):

@@ -3,8 +3,12 @@ from lstore.query import Query
 
 from random import choice, randint, sample, seed
 
+import shutil
+
+path = './ECS165'
+shutil.rmtree(path)
 db = Database()
-db.open('./ECS165')
+db.open(path)
 
 # Create a table  with 5 columns
 #   Student Id and 4 grades

@@ -19,7 +19,6 @@ class Index:
         if not self.btrees[column].has_key(value):
             return None
         return self.btrees[column].get(value)
-        
 
     """
     # Returns the RIDs of all records with values in column "column" between "begin" and "end"
@@ -38,13 +37,6 @@ class Index:
         self.btrees[0].__delitem__(columns[0])
         for i in range(1, len(self.btrees)):
             rids = self.btrees[i].get(columns[i])
-                
-            #print(rid)
-            #print(rids)
-
-            #if rids is not None:
-                #if rid in rids:
-                    #print("ok")
 
             if rids is not None and rid in rids:
                 if len(rids) == 1:
@@ -52,7 +44,6 @@ class Index:
                 else:
                     rids.remove(rid)
             else:
-                #print("why does this happen???")
                 pass
 
     def update(self, key, curcol, newcol):
@@ -62,10 +53,7 @@ class Index:
                     continue
                 else:
                     rids = self.btrees[i].get(curcol[i])
-                    #print(rids)
-                    #print(rid)
                     if rids is not None and rid in rids:
-                        #print("ok")
                         if len(rids) == 1:
                             self.btrees[i].__delitem__(curcol[i])
                         else:
@@ -78,7 +66,6 @@ class Index:
                             val.append(rid)
                     else:
                         pass
-                        
 
     # used for debugging    
     def len(self):
