@@ -2,8 +2,12 @@ from lstore.db import Database
 from lstore.query import Query
 from time import process_time
 from random import choice, randrange
-
+path = './main'
+import shutil
+shutil.rmtree(path)
 db = Database()
+db.open(path)
+
 grades_table = db.create_table('Grades', 5, 0)
 query = Query(grades_table)
 keys = []
@@ -27,7 +31,12 @@ update_cols = [
 
 update_time_0 = process_time()
 for i in range(0, 10000):
+    # kk = choice(keys)
+    # upcc = choice(update_cols)
+    # query.update(kk, *(upcc))
     query.update(choice(keys), *(choice(update_cols)))
+    # if (i % 200 == 0):
+    #     print(f"ZZ update {kk} {upcc} {process_time()}")
 update_time_1 = process_time()
 print("Updating 10k records took:  \t\t\t", update_time_1 - update_time_0)
 
@@ -53,3 +62,4 @@ for i in range(0, 10000):
     query.delete(906659671 + i)
 delete_time_1 = process_time()
 print("Deleting 10k records took:  \t\t\t", delete_time_1 - delete_time_0)
+db.close()

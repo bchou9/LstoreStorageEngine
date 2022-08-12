@@ -1,32 +1,36 @@
-INDIRECTION = 0
-RID_COLUMN = 1
-SCHEMA_ENCODING_COLUMN = 3
-
-from lstore.table import Table
-from lstore.record import Record
+from lstore.table import *
+from lstore.index import *
+from lstore.record import *
 from lstore.config import *
 from copy import deepcopy
 from math import ceil
+import threading
 
 class Query:
     def __init__(self, table):
         self.table = table
+        self.lock = threading.Lock() 
 
     def delete(self, key):
         rid = self.table.index.locate(0, key)[0]
         selected_record = self.table.read_record(rid)
         self.table.index.delete(selected_record.columns)
-        if rid != None:
+        if rid is not None:
             self.table.page_directory[rid]["deleted"] = True
             return True
         else:
             return False
 
     def insert(self, *columns):
+        if self.table.index.btrees[0] is None:
+            for i in range(len(columns)):
+                self.table.index.create_index(i)
+
         if self.table.index.locate(0, columns[0]) is not None:
             return False
             
         if len(list(columns)) == self.table.num_columns:
+            self.lock.acquire()
             for col in columns:
                 if col is None:
                     return False
@@ -37,17 +41,18 @@ class Query:
                 else:
                     val = self.table.index.btrees[i].get(columns[i])
                     val.append(new_rid)
-            return self.table.write_new_record(Record(columns[0], new_rid, 0, list(columns)), new_rid)
+            self.lock.release()
+            return self.table.write_new_record(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
 
     def select(self, key, column, query_columns):
-        if column <= self.table.num_columns and column > -1 and len(query_columns) == self.table.num_columns:
-            rids = deepcopy(self.table.index.locate(column, key))
+        if -1 < column <= self.table.num_columns == len(query_columns):
+            rids = self.table.index.locate(column, key)
             record_return_list = []
             for rid in rids:
                 selected_record = self.table.read_record(rid)
-                if selected_record != False:
+                if selected_record:
                     for i in range(len(query_columns)):
                         if query_columns[i] == 0:
                             selected_record.columns[i] = None
@@ -61,34 +66,33 @@ class Query:
             return False
 
     def update(self, key, *columns):
-        valid_key = self.table.index.locate(0, key)
-        if valid_key is None:
+        valid_rid = self.table.index.locate(0, key)[0]
+        if valid_rid is None or list(columns)[0]:
             return False
 
-        valid_rid = valid_key[0]
-
-        selected_record = self.table.read_record(valid_rid)
-        self.table.index.update(key, selected_record.columns, columns)
-
-        if len(list(columns)) == self.table.num_columns and list(columns)[0] == None and valid_rid != None:
+        if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
             current_record = self.table.read_record(valid_rid)
-            current_record_data = current_record.columns
+            current_record_data = deepcopy(current_record.columns)
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
-            set_encodings = 0
+            set_encode = 0
             for i in range(len(columns)):
-                if columns[i] != None:
+                if columns[i] is not None:
                     current_record_data[i] = columns[i]
-                    set_encodings = schema_encoding_as_int | (1 << i)
+                    set_encode = schema_encoding_as_int | (1 << i)
                     continue
-                if not schema_encoding_as_int & (1 << i):
+                elif not schema_encoding_as_int & (1 << i):
                     current_record_data[i] = 0  # 0 no entry in tail page
-            return self.table.update_record(Record(key, valid_rid, set_encodings, current_record_data), valid_rid)
+                else:
+                    continue
+            
+            self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
+            self.table.merge(valid_rid)
+            return
         else:
             return False
 
     def sum(self, start_range, end_range, aggregate_column_index):
-        
-        if aggregate_column_index >= 0 and aggregate_column_index <= self.table.num_columns \
+        if 0 <= aggregate_column_index <= self.table.num_columns \
                 and start_range >= 0 and end_range >= 0:
             sum = 0
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
@@ -103,6 +107,7 @@ class Query:
         if r is not False:
             updated_columns = [None] * self.table.num_columns
             updated_columns[column] = r[column] + 1
-            return self.update(key, *updated_columns)
+            u = self.update(key, *updated_columns)
+            return u
         else:
             return False

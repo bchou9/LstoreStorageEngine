@@ -1,2 +1,7 @@
 */__pycache__/
 .idea
+*.bin
+*.pkl
+*.xxd
+*.xxd0
+*.txt

@@ -3,8 +3,12 @@ from lstore.query import Query
 
 from random import choice, randint, sample, seed
 
+import shutil
+
+path = './ECS165'
+shutil.rmtree(path)
 db = Database()
-db.open('./ECS165')
+db.open(path)
 # Create a table  with 5 columns
 #   Student Id and 4 grades
 #   The first argument is name of the table
@@ -65,7 +69,7 @@ for _ in range(number_of_updates):
                 if column != records[key][j]:
                     error = True
             if error:
-                print('update error on', original, 'and', updated_columns, ':', record, ', correct:', records[key])
+                print('update error on', original, 'and', updated_columns, ':', record.columns, ', correct:', records[key])
             else:
                 pass
                 # print('update on', original, 'and', updated_columns, ':', record)
@@ -77,9 +81,12 @@ for i in range(0, number_of_aggregates):
     column_sum = sum(map(lambda key: records[key][0], keys[r[0]: r[1] + 1]))
     result = query.sum(keys[r[0]], keys[r[1]], 0)
     if column_sum != result:
-        print('sum error on [', keys[r[0]], ',', keys[r[1]], ']: ', result, ', correct: ', column_sum)
+        print('sum error on ', result, ', correct: ', column_sum)
     else:
         pass
         # print('sum on [', keys[r[0]], ',', keys[r[1]], ']: ', column_sum)
 print("Aggregate finished")
 db.close()
+
+if __name__ == '__main__':
+    pass

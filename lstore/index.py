@@ -1,9 +1,7 @@
 """
-A data structure holding indices for various columns of a table. 
-Key column should be indexd by default, other columns can be indexed through this object. 
-Indices are usually B-Trees, but other data structures can be used as well.
+A data structure holding indices for various columns of a table. Key column should be indexed by default, other columns 
+can be indexed through this object. Indices are usually B-Trees, but other data structures can be used as well.
 """
-
 from BTrees.IOBTree import IOBTree
 
 class Index:
@@ -12,6 +10,7 @@ class Index:
         # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
         #self.indices = [{} for _ in range(table.num_columns)]
         self.btrees = [IOBTree() for _ in range(table.num_columns)]
+        self.btrees = [None] * table.num_columns
 
     """
     # returns the location of all records with the given value on column "column"
@@ -20,7 +19,6 @@ class Index:
         if not self.btrees[column].has_key(value):
             return None
         return self.btrees[column].get(value)
-        
 
     """
     # Returns the RIDs of all records with values in column "column" between "begin" and "end"
@@ -31,8 +29,7 @@ class Index:
         all_rids_in_range =  self.btrees[column].values(min=begin,max=end)
         rids = []
         for rid in all_rids_in_range:
-            for r in rid:
-                rids.append(r)
+            rids.extend(rid)
         return rids
 
     def delete(self, columns):
@@ -40,13 +37,6 @@ class Index:
         self.btrees[0].__delitem__(columns[0])
         for i in range(1, len(self.btrees)):
             rids = self.btrees[i].get(columns[i])
-                
-            #print(rid)
-            #print(rids)
-
-            #if rids is not None:
-                #if rid in rids:
-                    #print("ok")
 
             if rids is not None and rid in rids:
                 if len(rids) == 1:
@@ -54,7 +44,6 @@ class Index:
                 else:
                     rids.remove(rid)
             else:
-                #print("why does this happen???")
                 pass
 
     def update(self, key, curcol, newcol):
@@ -64,10 +53,7 @@ class Index:
                     continue
                 else:
                     rids = self.btrees[i].get(curcol[i])
-                    #print(rids)
-                    #print(rid)
                     if rids is not None and rid in rids:
-                        #print("ok")
                         if len(rids) == 1:
                             self.btrees[i].__delitem__(curcol[i])
                         else:
@@ -79,9 +65,7 @@ class Index:
                             val = self.btrees[i].get(newcol[i])
                             val.append(rid)
                     else:
-                        #print("why does this happen???")
                         pass
-                        
 
     # used for debugging    
     def len(self):
@@ -100,10 +84,10 @@ class Index:
     # optional: Create index on specific column
     """
     def create_index(self, column_number):
-        pass
+        self.btrees[column_number] = IOBTree()
 
     """
     # optional: Drop index of specific column
     """
     def drop_index(self, column_number):
-        pass
+        self.btrees[column_number] = None

@@ -3,7 +3,12 @@ from lstore.query import Query
 
 from random import choice, randint, sample, seed
 
+import shutil
+
+path = './ECS165'
+shutil.rmtree(path)
 db = Database()
+db.open(path)
 # Create a table  with 5 columns
 #   Student Id and 4 grades
 #   The first argument is name of the table
@@ -19,7 +24,7 @@ query = Query(grades_table)
 records = {}
 
 number_of_records = 10000
-number_of_aggregates = 100
+number_of_aggregates = 10
 seed(3589901)
 
 for i in range(0, number_of_records):
@@ -56,7 +61,7 @@ for key in records:
         print('select error on', key, ':', record.columns, ', correct:', r)
     else:
         pass
-    
+print("Select finished")
 
 for key in records:
     updated_columns = [None, None, None, None, None, None, None]
@@ -76,11 +81,12 @@ for key in records:
                 error = True
         if error:
             print('update error on', original, 'and', updated_columns,
-                  ':', record, ', correct:', records[key])
+                  ':', record.columns, ', correct:', records[key])
         else:
             pass
-            # print('update on', original, 'and', updated_columns, ':', record)
+            # print('update on', original, 'and', updated_columns, ':', record.columns)
         updated_columns[i] = None
+print("Update finished")
 
 keys = sorted(list(records.keys()))
 # aggregate on every column
@@ -92,8 +98,15 @@ for c in range(0, grades_table.num_columns):
             map(lambda key: records[key][c], keys[r[0]: r[1] + 1]))
         result = query.sum(keys[r[0]], keys[r[1]], c)
         if column_sum != result:
+            # print(f"All TEST values are\n{[records[k][c] for k in (keys[r[0]: r[1] + 1])]}")
+            # print(f"All MY values are\n{temp}")
             print('sum error on [', keys[r[0]], ',', keys[r[1]],
                   ']: ', result, ', correct: ', column_sum)
         else:
             pass
             # print('sum on [', keys[r[0]], ',', keys[r[1]], ']: ', column_sum)
+db.close()
+print("Aggregate finished")
+
+if __name__ == '__main__':
+    pass

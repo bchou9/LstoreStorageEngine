@@ -29,6 +29,9 @@ btree.__delitem__(2)
 for k in keys:
     print(k)
 
+for v in values:
+    print(v)
+
 #print(btree.__len__())
 
 #print(vals)

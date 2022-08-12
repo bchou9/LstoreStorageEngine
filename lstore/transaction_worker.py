@@ -1,5 +1,7 @@
 from lstore.table import Table, Record
 from lstore.index import Index
+from lstore.config import GREEN, BOLD, UNDERLINE, END
+import threading
 
 class TransactionWorker:
 
@@ -10,7 +12,7 @@ class TransactionWorker:
         self.stats = []
         self.transactions = transactions
         self.result = 0
-        pass
+        self.thread = None
 
     """
     Appends t to transactions
@@ -22,7 +24,10 @@ class TransactionWorker:
     Runs all transaction as a thread
     """
     def run(self):
-        pass
+        self.thread = threading.Thread(target=self.__run)
+        self.thread.daemon = False # Do not run it in the background
+        self.thread.start()
+        return
         # here you need to create a thread and call __run
     
 
@@ -30,7 +35,8 @@ class TransactionWorker:
     Waits for the worker to finish
     """
     def join(self):
-        pass
+        self.thread.join()
+        return
 
 
     def __run(self):
