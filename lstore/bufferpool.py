@@ -23,22 +23,21 @@ class Bufferpool:
         self.merge_buffer = False
 
     def is_record_in_pool(self, table_name, record_info: dict) -> bool:
-        if record_info.get("is_base_record"):
-            return (table_name, record_info.get("page_range"), record_info.get("base_page"), record_info.get("is_base_record")) in self.frame_directory
+        is_base_record = record_info.get("is_base_record")
+        page_range = record_info.get("page_range")
+        if is_base_record:
+            return (table_name, page_range, record_info.get("base_page"), is_base_record) in self.frame_directory
         else:
-            return (table_name, record_info.get("page_range"), record_info.get("tail_page"), record_info.get("is_base_record")) in self.frame_directory
+            return (table_name, page_range, record_info.get("tail_page"), is_base_record) in self.frame_directory
 
     def get_page_frame(self, table_name, record_info: dict) -> int:
-        if not record_info.get("is_base_record"):
-            return self.frame_directory.get((table_name, \
-                                             record_info.get("page_range"), \
-                                             record_info.get("tail_page"), \
-                                             record_info.get("is_base_record")))
+        is_base_record = record_info.get("is_base_record")
+        page_range = record_info.get("page_range")
+
+        if is_base_record:
+            return self.frame_directory.get((table_name, page_range, record_info.get("base_page"), is_base_record))
         else:
-            return self.frame_directory.get((table_name, \
-                                             record_info.get("page_range"), \
-                                             record_info.get("base_page"), \
-                                             record_info.get("is_base_record")))
+            return self.frame_directory.get((table_name, page_range, record_info.get("tail_page"), is_base_record))
 
     def load_page(self, table_name: str, num_columns: int, page_range_index: int, base_page_index: int,
                   is_base_record: bool):
@@ -72,7 +71,7 @@ class Bufferpool:
                         frame_index = index
                 index += 1
 
-            if last_page.dirty_bit == True:
+            if last_page.dirty_bit:
                 write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
                 self.frames[frame_index].dirty_bit = False
             del self.frame_directory[last_page.tuple_key]
