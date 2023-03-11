@@ -11,7 +11,8 @@ db = Database()
 db.open(path)
 
 # creating grades table
-grades_table = db.create_table('Grades', 5, 0)
+#grades_table = db.create_table('Grades', 5, 0)
+grades_table = db.create_table('Grades', 10, 0)
 
 # create a query class for the grades table
 query = Query(grades_table)
@@ -19,7 +20,7 @@ query = Query(grades_table)
 # dictionary for records to test the database: test directory
 records = {}
 
-number_of_records = 1000
+number_of_records = 5000 #1000
 number_of_transactions = 100
 num_threads = 8
 
@@ -44,8 +45,19 @@ for i in range(number_of_transactions):
 for i in range(0, number_of_records):
     key = 92106429 + i
     keys.append(key)
-    records[key] = [key, randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20),
-                    randint(i * 20, (i + 1) * 20)]
+    # records[key] = [key, randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20), randint(i * 20, (i + 1) * 20),
+    #                 randint(i * 20, (i + 1) * 20)]
+    records[key] = [
+        key,
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20),
+        randint(i * 20, (i + 1) * 20)]
     t = insert_transactions[i % number_of_transactions]
     t.add_query(query.insert, grades_table, *records[key])
 
@@ -66,7 +78,9 @@ for i in range(num_threads):
 
 # Check inserted records using select query in the main thread outside workers
 for key in keys:
-    record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
+    #record = query.select(key, 0, [1, 1, 1, 1, 1])[0]
+    record = query.select(key, 0, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])[0]
+
     error = False
     for i, column in enumerate(record.columns):
         if column != records[key][i]:

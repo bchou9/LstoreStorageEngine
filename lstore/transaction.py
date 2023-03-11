@@ -37,7 +37,7 @@ class Transaction:
                 valid_rid = self.table.index.locate(0, args[0])[0]
                 if valid_rid is None:
                     raise Exception(f"No element with this rid: {valid_rid} in the DB")
-                current_record = self.table.read_record(valid_rid)
+                #current_record = self.table.read_record(valid_rid)
             
             # Determine type of locks for the specific RID
             if valid_rid not in self.table.lock_map:
@@ -50,7 +50,7 @@ class Transaction:
                 # If a thread is already modifying the record and has exclusive lock
                 # we abort right away
                 if self.table.lock_map[valid_rid][0] == 'exclusive':
-                    return self.abort(query, valid_rid, current_record)
+                    return self.abort(query, valid_rid)
                 # Else we grant another shared lock to the record
                 self.table.lock_map[valid_rid].append('shared')
             
@@ -58,17 +58,20 @@ class Transaction:
             result = query(*args)
             if result == False:
                 # If the query has failed the transaction should abort
-                return self.abort(query, valid_rid, current_record)
+                return self.abort(query, valid_rid)
         return self.commit(valid_rid)
 
-    def abort(self, roll_back_op, roll_back_rid, roll_back_data=None):
+    def abort(self, roll_back_op, roll_back_rid):
         # Overwrite all the changes with previous data, only when the thread aborted
         if roll_back_op.__name__ == 'insert':
             log_file = open('./ECS165/log.txt', 'a')
             log_file.write(f"THREAD ABORTED: Command [ Insert rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
+
         if roll_back_op.__name__ == 'update' or roll_back_op.__name__ == 'delete':
             log_file = open('./ECS165/log.txt', 'a')
             log_file.write(f"THREAD ABORTED: Command [ {roll_back_op.__name__.capitalize()} rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
+
+            roll_back_data = self.table.read_record(roll_back_rid)
             self.table.update_record(roll_back_data, roll_back_rid)
         return False
 

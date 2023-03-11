@@ -78,21 +78,25 @@ class Table:
         return True
 
     def merge(self, rid: int):
-        if self.page_range_data[(self.page_directory.get(rid)).get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER != 0:
-            return False
-        else:
-            self.__merge()
+        rid_inst = self.page_directory.get(rid)
+        if self.page_range_data[rid_inst.get('page_range')].get('num_updates') % MERGE_COUNT_TRIGGER == 0:
+            merge_thread = threading.Thread(target=self.__merge)
+            merge_thread.daemon = True
+            merge_thread.start()
             return True
+        else:
+            return False
 
     def __merge(self):
         self.merge_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
-            if not self.bufferpool.frames[i].dirty_bit:
-                continue
-            else:
-                write_to_disk(self.bufferpool.frames[i].path_to_page_on_disk, self.bufferpool.frames[i].all_columns)
-                self.bufferpool.frames[i].dirty_bit = False
+            tail_page_frame = self.bufferpool.frames[i]
 
+            if tail_page_frame.dirty_bit:
+                write_to_disk(tail_page_frame.path_to_page_on_disk, tail_page_frame.all_columns)
+                tail_page_frame.dirty_bit = False
+
+        print("ZZ merge")
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
@@ -110,31 +114,30 @@ class Table:
                 self.merge_lock.release()
                 return
 
-            # traverse in reverse order, use base rid to update base page record and add to log
+            # traverse tail pages in reverse order, use base rid to update base page record and add to log
+            # then use the base rid to update the BasePage record and
+            # keep a log of which BasePages were updated
+
             updated_records = {}
             updated_base_pages = {}
-            for frame in range(merge_buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
-                for record_index in range(ENTRIES_PER_PAGE -1, -1, -1):
-                    base_rid = merge_buffer.frames[frame].all_columns[BASE_RID_COLUMN].read(record_index)
-                    if base_rid in updated_records:
-                        continue
-                    else:
-                        column_update_indices = []
-                        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
-                            if not merge_buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[SCHEMA_ENCODING_COLUMN].read((self.page_directory.get(base_rid)).get('page_index')) & (1 << i - META_COLUMN_COUNT) > 0:
-                                continue
-                            else:
-                                column_update_indices.append(i)
-                        
-                        if len(column_update_indices) == 0:
-                            continue
+            # for frame in range(merge_buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
+            tp_start_frame_index = BASE_PAGE_COUNT
+            tp_end_frame_index = merge_buffer.frame_count - 1
 
-                        for index in column_update_indices:
-                            merge_buffer.frames[(self.page_directory.get(base_rid)).get('base_page')].all_columns[index].write(merge_buffer.frames[frame].all_columns[index].read(record_index), (self.page_directory.get(base_rid)).get('page_index'))
+            for tail_page_frame in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
+                for tail_record_index in range(ENTRIES_PER_PAGE -1, -1, -1):
+                    base_rid = merge_buffer.frames[tail_page_frame].all_columns[BASE_RID_COLUMN].read(tail_record_index)
+                    if base_rid not in updated_records:
+                        # latest update found
+                        tail_rid = merge_buffer.frames[tail_page_frame].all_columns[RID_COLUMN].read(tail_record_index)
+
+                        self.__base_page_update(merge_buffer=merge_buffer, base_rid=base_rid, tail_record_index=tail_record_index,
+                                                tail_page_frame=tail_page_frame, tail_rid=tail_rid)
 
                         updated_records[base_rid] = True
-                        updated_base_pages[(self.page_directory.get(base_rid)).get('base_page')] = True
-                        self.page_directory[base_rid]['tps'] = merge_buffer.frames[frame].all_columns[RID_COLUMN].read(record_index)
+                        base_page_info = self.page_directory.get(base_rid)
+                        base_page = base_page_info.get('base_page')
+                        updated_base_pages[base_page] = True
 
             # commit updated base page to disk
             for bp_frame in updated_base_pages:
@@ -143,15 +146,15 @@ class Table:
                 merge_buffer.commit_page(bp_frame)
                 merge_buffer.frames[bp_frame].pin.release()
 
-            # load back update base page from disk to update buffer pool
-            for bp in updated_base_pages:
-                page_dir_index = (bp + pr_index * (ENTRIES_PER_PAGE))
+            # load back update base page from disk to update bufferpool
+            for base_page in updated_base_pages:
+                page_dir_index = base_page * ENTRIES_PER_PAGE
+
                 # Check if all the resources are available to merge
+                record_info_instance = self.page_directory.get(page_dir_index)
                 try:
-                    if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(page_dir_index)):
-                        continue
-                    else:
-                        self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, self.page_directory.get(page_dir_index)))
+                    if self.bufferpool.is_record_in_pool(self.name, record_info_instance):
+                        self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, record_info_instance))
                 except:
                     # Process is still working, wait for next round when all the resources are available
                     del merge_buffer
@@ -159,6 +162,23 @@ class Table:
                     return
             del merge_buffer
         self.merge_lock.release()
+
+    def __base_page_update(self, merge_buffer: Bufferpool, base_rid: int, tail_record_index: int, tail_page_frame: int, tail_rid: int):
+        # performs the BasePage update for the merge process
+        column_update_indices = []
+        base_record_info = self.page_directory.get(base_rid)
+        base_page_index = base_record_info.get('base_page')
+        page_index = base_record_info.get('page_index')
+        schema_encoding = merge_buffer.frames[base_page_index].all_columns[SCHEMA_ENCODING_COLUMN].read(page_index)
+
+        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
+            if schema_encoding & (1 << i - META_COLUMN_COUNT) > 0:
+                column_update_indices.append(i)
+
+        for col_index in column_update_indices:
+            merge_buffer.frames[base_page_index].all_columns[col_index].write(merge_buffer.frames[tail_page_frame].all_columns[col_index].read(tail_record_index), page_index)
+
+        self.page_directory[base_rid]['tps'] = tail_rid
 
     def populate_data_members(self, table_data):
         self.name = table_data["name"]

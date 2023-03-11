@@ -66,11 +66,15 @@ class Query:
             return False
 
     def update(self, key, *columns):
+        self.lock.acquire()
+
         valid_rid = self.table.index.locate(0, key)[0]
         if valid_rid is None or list(columns)[0]:
             return False
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
+            self.table.merge(valid_rid)
+
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
             schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
@@ -84,9 +88,12 @@ class Query:
                     current_record_data[i] = 0  # 0 no entry in tail page
                 else:
                     continue
-            
+
+            self.lock.release()
+
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
-            self.table.merge(valid_rid)
+
+            #ZZ self.table.merge(valid_rid)
             return
         else:
             return False
