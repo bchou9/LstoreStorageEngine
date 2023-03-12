@@ -266,15 +266,15 @@ class Table:
         self.merge_lock.acquire()
 
         pg_dir_rid = self.page_directory.get(rid)
-        page_rg = pg_dir_rid.get('page_range')
+        pg_range = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
         is_base_rec = pg_dir_rid.get('is_base_record')
 
         # begin working with Base
         if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
-            self.bufferpool.load_page(self.name, self.num_columns, page_rg, base_pg, is_base_rec)
+            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
 
-        frame_info = (self.name, page_rg, base_pg, is_base_rec)
+        frame_info = (self.name, pg_range, base_pg, is_base_rec)
         frame = self.bufferpool.frames[self.bufferpool.frame_directory[frame_info]]
 
         frame.pin.acquire()
@@ -282,18 +282,18 @@ class Table:
 
         self.num_records += 1
         # if page range needs new tail page
-        page_ranges_inst = self.page_ranges[page_rg]
+        page_ranges_inst = self.page_ranges[pg_range]
         if math.floor(page_ranges_inst.num_tail_records / ENTRIES_PER_PAGE) > \
-                self.page_range_data[page_rg]["tail_page_count"] - 1:
-            self._allocate_new_tail_page(page_rg, self.page_range_data[page_rg]["tail_page_count"])
+                self.page_range_data[pg_range]["tail_page_count"] - 1:
+            self._allocate_new_tail_page(pg_range, self.page_range_data[pg_range]["tail_page_count"])
 
         tail_page_index = math.floor(page_ranges_inst.num_tail_records / ENTRIES_PER_PAGE)
         page_ranges_inst.num_tail_records += 1
-        self.page_range_data[page_rg]["num_tail_records"] += 1
+        self.page_range_data[pg_range]["num_tail_records"] += 1
         self.num_tail_records += 1
 
         self.page_directory[self.num_records] = {
-            'page_range': self.page_directory.get(rid).get('page_range'),
+            'page_range': pg_range,
             'tail_page': tail_page_index,
             'page_index': page_ranges_inst.num_tail_records % ENTRIES_PER_PAGE,
             'is_base_record': False
@@ -310,37 +310,37 @@ class Table:
             # Page may accidentally got evicted from the previous load
             updated_record.all_columns[INDIRECTION] = self.bufferpool.frames[self.bufferpool.frame_directory[
             (self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'),
-            self.page_directory.get(rid).get("is_base_record"))]].all_columns[INDIRECTION].read(self.page_directory.get(rid).get('page_index'))
+            self.page_directory.get(rid).get("is_base_record"))]].all_columns[INDIRECTION].read(pg_dir_rid.get('page_index'))
         except:
             # Reload the page if that's the case
-            self.bufferpool.load_page(self.name, self.num_columns, self.page_directory.get(rid).get('page_range'),
-                                      self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))
-            updated_record.all_columns[INDIRECTION] = self.bufferpool.frames[self.bufferpool.frame_directory[
-            (self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'),
-            self.page_directory.get(rid).get("is_base_record"))]].all_columns[INDIRECTION].read(self.page_directory.get(rid).get('page_index'))
+            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
+            updated_record.all_columns[INDIRECTION] = frame.all_columns[INDIRECTION].read(pg_dir_rid.get('page_index'))
 
         updated_record.all_columns[RID_COLUMN] = new_update_rid
 
         try:
             # If page was previously evited then it will be unpinned, no need to release
-            self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, self.page_directory.get(rid).get('page_range'), \
-                self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))]].pin.release()
+            frame.pin.release()
         except:
             # Do nothing if that's the case
             pass
 
-        tail_page_frame_index = self.bufferpool.frame_directory.get((self.name, \
-                                                                     self.page_directory.get(new_update_rid).get('page_range'), \
-                                                                     self.page_directory.get(new_update_rid).get('tail_page'), False))
+        new_pg_dir = self.page_directory.get(new_update_rid)
+        new_pg_range = new_pg_dir.get('page_range')
+        new_tail_pg = new_pg_dir.get('tail_page')
+        new_pg_ind = new_pg_dir.get('page_index')
 
-        self.bufferpool.frames[tail_page_frame_index].pin.acquire()
+        tail_page_frame_index = self.bufferpool.frame_directory.get((self.name, new_pg_range, new_tail_pg, False))
+        bufferpool_frame = self.bufferpool.frames[tail_page_frame_index]
+        bufferpool_frame.pin.acquire()
         for i in range(len(updated_record.all_columns)):
-            self.bufferpool.frames[tail_page_frame_index].all_columns[i].write(updated_record.all_columns[i], self.page_directory.get(new_update_rid).get('page_index'))
+            bufferpool_frame.all_columns[i].write(updated_record.all_columns[i], new_pg_ind)
 
-        self.bufferpool.frames[tail_page_frame_index].dirty_bit = True
-        self.bufferpool.frames[tail_page_frame_index].pin.release()
+        bufferpool_frame.dirty_bit = True
+        bufferpool_frame.pin.release()
 
-        base_page_frame_index = self.bufferpool.frame_directory[(self.name, self.page_directory.get(rid).get('page_range'), self.page_directory.get(rid).get('base_page'), self.page_directory.get(rid).get("is_base_record"))]
+        #frame_info = (self.name, new_pg_range, base_pg, is_base_rec)
+        base_page_frame_index = self.bufferpool.frame_directory[frame_info]
         
         self.bufferpool.frames[base_page_frame_index].pin.acquire()
         self.bufferpool.frames[base_page_frame_index].all_columns[INDIRECTION].write(new_update_rid, self.page_directory.get(rid).get('page_index'))
