@@ -6,8 +6,8 @@ import threading
 class Frame:
     def __init__(self, path_to_page_on_disk, table_name):
         self.all_columns = []
-        self.time_in_bufferpool = 0 #last time the page was accessed
-        self.access_count = 0
+        self.access_ct = 0 # no of times the page was accessed
+        self.time_in_bufferpool = 0 # last time the page was accessed
         self.path_to_page_on_disk = path_to_page_on_disk
         self.table_name = table_name
         self.dirty_bit = False
@@ -60,17 +60,15 @@ class Bufferpool:
                     min_time = frame.time_in_bufferpool
                     last_page = frame
                     frame_index = index
-                if frame.time_in_bufferpool == min_time:
-                    if frame.access_count >= last_page.access_count:
-                        index += 1
-                        continue
-                    else:
+                elif frame.time_in_bufferpool == min_time:
+                    if frame.access_ct < last_page.access_ct:
                         # frame has less access count
                         min_time = frame.time_in_bufferpool
                         last_page = frame
                         frame_index = index
                 index += 1
 
+            # evict oldest, least accessed page and write it back to disk
             if last_page.dirty_bit:
                 write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
                 self.frames[frame_index].dirty_bit = False

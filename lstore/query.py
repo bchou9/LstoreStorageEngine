@@ -1,15 +1,11 @@
-from lstore.table import *
-from lstore.index import *
-from lstore.record import *
-from lstore.config import *
-from copy import deepcopy
-from math import ceil
 import threading
+from copy import deepcopy
+from lstore.record import *
 
 class Query:
     def __init__(self, table):
         self.table = table
-        self.lock = threading.Lock() 
+        self.lock = threading.Lock()
 
     def delete(self, key):
         rid = self.table.index.locate(0, key)[0]
@@ -90,10 +86,7 @@ class Query:
                     continue
 
             self.lock.release()
-
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
-
-            #ZZ self.table.merge(valid_rid)
             return
         else:
             return False

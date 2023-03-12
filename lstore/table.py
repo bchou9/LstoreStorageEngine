@@ -261,7 +261,7 @@ class Table:
         self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
-                                                                (self.page_directory.get(rid)).get('is_base_record'))]].access_count += 1
+                                                                (self.page_directory.get(rid)).get('is_base_record'))]].access_ct += 1
         self.bufferpool.frames[self.bufferpool.frame_directory[(self.name, \
                                                                 (self.page_directory.get(rid)).get('page_range'), \
                                                                 (self.page_directory.get(rid)).get('base_page'), \
