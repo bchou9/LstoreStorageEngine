@@ -48,7 +48,7 @@ class Bufferpool:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
                            f"base_page_{base_page_index}.bin"
 
-        if self.frame_count == BUFFERPOOL_FRAME_COUNT and not self.merge_buffer:
+        if self.frame_count == BUFFERPOOL_FRAME_CT and not self.merge_buffer:
             # Evict a frame
             index = 0
             frame_index = 0
@@ -85,7 +85,7 @@ class Bufferpool:
 
         self.frame_directory[(table_name, page_range_index, base_page_index, is_base_record)] = frame_index
         self.frames[frame_index].tuple_key = (table_name, page_range_index, base_page_index, is_base_record)
-        if self.frame_count < BUFFERPOOL_FRAME_COUNT or self.merge_buffer:
+        if self.frame_count < BUFFERPOOL_FRAME_CT or self.merge_buffer:
             self.frame_count += 1
         return frame_index
 

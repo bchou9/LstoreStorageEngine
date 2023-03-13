@@ -73,7 +73,7 @@ class Query:
 
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
-            schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODING_COLUMN]
+            schema_encoding_as_int = current_record.all_columns[SCHEMA_ENCODE_COL]
             set_encode = 0
             for i in range(len(columns)):
                 if columns[i] is not None:
