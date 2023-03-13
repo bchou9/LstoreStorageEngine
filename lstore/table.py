@@ -97,7 +97,7 @@ class Table:
                 write_to_disk(tail_page_frame_idx.path_to_page_on_disk, tail_page_frame_idx.all_columns)
                 tail_page_frame_idx.dirty_bit = False
 
-        print("ZZ merge")
+        #print("ZZ merge")
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
@@ -326,15 +326,10 @@ class Table:
             # Do nothing if that's the case
             pass
 
-        # new_pg_dir = self.page_directory.get(new_update_rid)
-        # new_pg_range = new_pg_dir.get('page_range')
-        # new_tail_pg = new_pg_dir.get('tail_page')
-        # new_pg_ind = new_pg_dir.get('page_index')
-
         tail_pg_frame_info = (self.name, new_pg_range, new_tail_pg, False)
-        tail_page_frame_index = self.bufferpool.frame_directory.get(tail_pg_frame_info)
+        tail_pg_frame_index = self.bufferpool.frame_directory.get(tail_pg_frame_info)
 
-        buffer_tail_pg_frame = self.bufferpool.frames[tail_page_frame_index]
+        buffer_tail_pg_frame = self.bufferpool.frames[tail_pg_frame_index]
         buffer_tail_pg_frame.pin.acquire()
         for i in range(len(updated_record.all_columns)):
             buffer_tail_pg_frame.all_columns[i].write(updated_record.all_columns[i], new_pg_ind)
@@ -357,86 +352,64 @@ class Table:
 
     def read_record(self, rid) -> Record:
         self.merge_lock.acquire()
-        record_info = self.page_directory.get(rid)
+        pg_dir_rid = self.page_directory.get(rid)
+        pg_range = pg_dir_rid.get('page_range')
+        base_pg = pg_dir_rid.get('base_page')
+        is_base_rec = pg_dir_rid.get('is_base_record')
+        page_ind = pg_dir_rid.get('page_index')
         all_entries = []
 
         # begin with base page
-        if not self.bufferpool.is_record_in_pool(self.name, record_info):
-            self.bufferpool.load_page(self.name, \
-                                      self.num_columns, \
-                                      record_info.get("page_range"), \
-                                      record_info.get("base_page"), \
-                                      record_info.get("is_base_record"))
+        if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
+            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
 
-        frame_index = self.bufferpool.frame_directory.get((self.name, \
-                                                           record_info.get("page_range"), \
-                                                           record_info.get("base_page"), \
-                                                           record_info.get("is_base_record")))
+        frame_info = (self.name, pg_range, base_pg, is_base_rec)
+        frame_index = self.bufferpool.frame_directory.get(frame_info)
 
         # Pin Page while reading
-        self.bufferpool.frames[frame_index].pin.acquire()
+        buffer_base_pg_frame = self.bufferpool.frames[frame_index]
+        buffer_base_pg_frame.pin.acquire()
 
         for col in range(self.num_columns + META_COLUMN_COUNT):
-            all_entries.append(self.bufferpool.frames[frame_index].all_columns[col].read(record_info.get("page_index")))
+            all_entries.append(buffer_base_pg_frame.all_columns[col].read(page_ind))
 
         # Unpin Page once done
-        self.bufferpool.frames[frame_index].pin.release()
+        buffer_base_pg_frame.pin.release()
 
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODE_COL]:
             self.merge_lock.release()
-            return Record(all_entries[KEY_COLUMN], \
-                          rid, \
-                          rid, \
-                          all_entries[SCHEMA_ENCODE_COL], user_cols)
+            # record rid is same as its base rid
+            return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
 
-        ind_dict = self.page_directory.get(self.bufferpool.frames[frame_index]\
-                                           .all_columns[INDIRECTION]\
-                                           .read(record_info.get("page_index")))
+        ind_dict = self.page_directory.get(buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind))
         column_update_indices = []
 
         # begin with tail page
+        ind_dict_tail_pg = ind_dict.get('tail_page')
+        ind_dict_is_base_rec = ind_dict.get("is_base_record")
+        ind_dict_pg_index = ind_dict.get('page_index')
+
         if not self.bufferpool.is_record_in_pool(self.name, ind_dict):
-            self.bufferpool.load_page(self.name, \
-                                      self.num_columns, \
-                                      record_info.get("page_range"), \
-                                      ind_dict.get('tail_page'), \
-                                      ind_dict.get("is_base_record"))
-        
+            self.bufferpool.load_page(self.name, self.num_columns, pg_range, ind_dict_tail_pg, ind_dict_is_base_rec)
+
+        ind_frame_info = (self.name, pg_range, ind_dict_tail_pg, ind_dict_is_base_rec)
+        ind_frame_index = self.bufferpool.frame_directory.get(ind_frame_info)
+        buffer_ind_pg_frame = self.bufferpool.frames[ind_frame_index]
+
         # Pin page while accessing it
-        self.bufferpool.frames[self.bufferpool.frame_directory.get((self.name, \
-                  record_info.get("page_range"), \
-                  ind_dict.get('tail_page'), \
-                  ind_dict.get("is_base_record")))].pin.acquire()
+        buffer_ind_pg_frame.pin.acquire()
 
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
                 column_update_indices.append(i)
 
         for index in column_update_indices:
-            user_cols[index - META_COLUMN_COUNT] = self.bufferpool.frames[self\
-                .bufferpool\
-                .frame_directory\
-                .get((self.name, \
-                      record_info.get("page_range"), \
-                      ind_dict.get('tail_page'), \
-                      ind_dict.get("is_base_record")))]\
-                .all_columns[index]\
-                .read(ind_dict.get('page_index'))
+            user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
 
         # Unpin Page once done
-        self.bufferpool.frames[self \
-            .bufferpool \
-            .frame_directory \
-            .get((self.name, \
-                  record_info.get("page_range"), \
-                  ind_dict.get('tail_page'), \
-                  ind_dict.get("is_base_record")))].pin.release()
+        buffer_ind_pg_frame.pin.release()
 
         # done with tail Page
         self.merge_lock.release()
-        return Record(all_entries[KEY_COLUMN],
-                      self.bufferpool \
-                      .frames[frame_index] \
-                      .all_columns[INDIRECTION] \
-                      .read(record_info.get("page_index")), rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
+        return Record(all_entries[KEY_COLUMN],self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(page_ind), rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
