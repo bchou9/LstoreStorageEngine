@@ -121,7 +121,7 @@ class Table:
 
             updated_records = {}
             updated_base_pages = {}
-            # for frame in range(merge_buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
+            # for frame in range(buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
             tp_start_frame_index = BASE_PAGE_COUNT
             tp_end_frame_index = merge_buffer.frame_count - 1
 
@@ -163,14 +163,14 @@ class Table:
             del merge_buffer
         self.merge_lock.release()
 
-    def __base_page_update(self, merge_buffer: Bufferpool, base_rid: int, tail_rec_idx: int, tail_pg_frame_idx: int, tail_rid: int):
+    def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_idx: int, tail_pg_frm_idx: int, tail_rid: int):
         # performs the BasePage update for the merge process
         column_update_indices = []
         base_record_info = self.page_directory.get(base_rid)
         base_pg_ind = base_record_info.get('base_page')
         page_ind = base_record_info.get('page_index')
 
-        base_pg_frame = merge_buffer.frames[base_pg_ind]
+        base_pg_frame = buffer.frames[base_pg_ind]
         schema_encoding = base_pg_frame.all_columns[SCHEMA_ENCODE_COL].read(page_ind)
 
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
@@ -178,8 +178,8 @@ class Table:
                 column_update_indices.append(i)
 
         for col_idx in column_update_indices:
-            tail_pg_frame = merge_buffer.frames[tail_pg_frame_idx]
-            base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_rec_idx), page_ind)
+            tail_pg_frame = buffer.frames[tail_pg_frm_idx]
+            base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_idx), page_ind)
 
         self.page_directory[base_rid]['tps'] = tail_rid
 
@@ -259,7 +259,7 @@ class Table:
         self.merge_lock.release()
         return True
 
-    def update_record(self, updated_record: Record, rid: int) -> bool:
+    def update_record(self, updated_rec: Record, rid: int) -> bool:
         self.merge_lock.acquire()
 
         pg_dir_rid = self.page_directory.get(rid)
@@ -273,9 +273,10 @@ class Table:
             self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
 
         base_pg_frame_info = (self.name, pg_range, base_pg, is_base_rec)
-        frame = self.bufferpool.frames[self.bufferpool.frame_directory[base_pg_frame_info]]
+        base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
+        buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
 
-        frame.pin.acquire()
+        buffer_base_pg_frame.pin.acquire()
         # begin working with Base
 
         self.num_records += 1
@@ -308,22 +309,22 @@ class Table:
             self.bufferpool.load_page(self.name, self.num_columns, new_pg_range, new_tail_pg, False)
 
         try:
-            # Page may accidentally got evicted from the previous load
-            # also reload frame with the one from newly loaded bufferpool
-            frame = self.bufferpool.frames[self.bufferpool.frame_directory[base_pg_frame_info]]
-            updated_record.all_columns[INDIRECTION] = frame.all_columns[INDIRECTION].read(page_ind)
+            # reload frame with the one from newly loaded bufferpool
+            base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
+            buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
+            updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
         except:
-            # Reload the page if that's the case
+            # Page may accidentally got evicted from the previous load
+            # so need to reload the page
             self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
-            updated_record.all_columns[INDIRECTION] = frame.all_columns[INDIRECTION].read(page_ind)
+            updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
 
-        updated_record.all_columns[RID_COLUMN] = new_update_rid
+        updated_rec.all_columns[RID_COLUMN] = new_update_rid
 
         try:
-            # If page was previously evited then it will be unpinned, no need to release
-            frame.pin.release()
+            buffer_base_pg_frame.pin.release()
         except:
-            # Do nothing if that's the case
+            # If frame was previously exited then it will be unpinned, no need to release and so do nothing
             pass
 
         tail_pg_frame_info = (self.name, new_pg_range, new_tail_pg, False)
@@ -331,17 +332,19 @@ class Table:
 
         buffer_tail_pg_frame = self.bufferpool.frames[tail_pg_frame_index]
         buffer_tail_pg_frame.pin.acquire()
-        for i in range(len(updated_record.all_columns)):
-            buffer_tail_pg_frame.all_columns[i].write(updated_record.all_columns[i], new_pg_ind)
+        for i in range(len(updated_rec.all_columns)):
+            buffer_tail_pg_frame.all_columns[i].write(updated_rec.all_columns[i], new_pg_ind)
 
         buffer_tail_pg_frame.dirty_bit = True
         buffer_tail_pg_frame.pin.release()
 
+        # reload buffer_base_pg_frame since bufferpool got reloaded due to
+        # page accidentally got evicted from the previous load
         base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
         buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
         buffer_base_pg_frame.pin.acquire()
         buffer_base_pg_frame.all_columns[INDIRECTION].write(new_update_rid, page_ind)
-        buffer_base_pg_frame.all_columns[SCHEMA_ENCODE_COL].write(updated_record.all_columns[SCHEMA_ENCODE_COL], page_ind)
+        buffer_base_pg_frame.all_columns[SCHEMA_ENCODE_COL].write(updated_rec.all_columns[SCHEMA_ENCODE_COL], page_ind)
 
         # end with updating the Base
         buffer_base_pg_frame.dirty_bit = True
@@ -412,4 +415,6 @@ class Table:
 
         # done with tail Page
         self.merge_lock.release()
-        return Record(all_entries[KEY_COLUMN],self.bufferpool.frames[frame_index].all_columns[INDIRECTION].read(page_ind), rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
+        return Record(all_entries[KEY_COLUMN],
+                      buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind),
+                      rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
