@@ -11,7 +11,7 @@ class Frame:
         self.path_to_page_on_disk = path_to_page_on_disk
         self.table_name = table_name
         self.dirty_bit = False
-        self.pin = threading.Lock()
+        self.pin = threading.Lock() # pin is managed by threading library to prevent conflicts
         self.tuple_key = None
 
 class Bufferpool:
