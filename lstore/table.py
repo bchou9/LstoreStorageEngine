@@ -1,6 +1,5 @@
 from lstore.index import Index
 from lstore.bufferpool import *
-from lstore.config import *
 from lstore.record import *
 from lstore.page import *
 import threading
@@ -34,7 +33,7 @@ class Table:
         self.bufferpool = bufferpool
         self.page_directory = {}
         self.lock_map = {}
-        if is_new == True:
+        if is_new:
             self._allocate_page_range_to_disk()
         self.merge_lock = threading.Lock()
         self.column_names = {
@@ -102,14 +101,15 @@ class Table:
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
             # Check if all the resources are available to merge
-            try: 
+            try:
                 # load base page into buffer
                 for bp_index in range(BASE_PAGE_COUNT):
                     merge_buffer.load_page(self.name, self.num_columns, pr_index, bp_index, True)
                 # load tail page into buffer
                 for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
                     merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
-            except:
+            except Exception as e:
+                print(e)
                 # Process is still working, wait for next round when all the resources are available
                 del merge_buffer
                 self.merge_lock.release()
@@ -155,8 +155,9 @@ class Table:
                 try:
                     if self.bufferpool.is_record_in_pool(self.name, record_info_instance):
                         self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, record_info_instance))
-                except:
+                except Exception as e:
                     # Process is still working, wait for next round when all the resources are available
+                    print(e)
                     del merge_buffer
                     self.merge_lock.release()
                     return
@@ -210,7 +211,7 @@ class Table:
         }
 
         page_directory_file = open(f"{self.table_path}/page_directory.pkl", "wb")
-        if page_directory_file == False or page_directory_file == None:
+        if page_directory_file == False or page_directory_file is None:
             return False
         pickle.dump(self.page_directory, page_directory_file)
         page_directory_file.close()
@@ -313,9 +314,10 @@ class Table:
             base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
             buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
-        except:
+        except Exception as e:
             # Page may accidentally got evicted from the previous load
             # so need to reload the page
+            print(e)
             self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
 
@@ -323,8 +325,9 @@ class Table:
 
         try:
             buffer_base_pg_frame.pin.release()
-        except:
+        except Exception as e:
             # If frame was previously exited then it will be unpinned, no need to release and so do nothing
+            print(e)
             pass
 
         tail_pg_frame_info = (self.name, new_pg_range, new_tail_pg, False)
