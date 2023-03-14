@@ -35,7 +35,7 @@ class Table:
         self.lock_map = {}
         if is_new:
             self._allocate_page_range_to_disk()
-        self.merge_lock = threading.Lock()
+        self.access_lock = threading.Lock()
         self.column_names = {
             0: 'Indirection',
             1: 'RID',
@@ -88,7 +88,7 @@ class Table:
             return False
 
     def __merge(self):
-        self.merge_lock.acquire()
+        self.access_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
             tail_page_frame_idx = self.bufferpool.frames[i]
 
@@ -96,7 +96,6 @@ class Table:
                 write_to_disk(tail_page_frame_idx.path_to_page_on_disk, tail_page_frame_idx.all_columns)
                 tail_page_frame_idx.dirty_bit = False
 
-        #print("ZZ merge")
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
@@ -112,7 +111,7 @@ class Table:
                 print(e)
                 # Process is still working, wait for next round when all the resources are available
                 del merge_buffer
-                self.merge_lock.release()
+                self.access_lock.release()
                 return
 
             # traverse tail pages in reverse order, use base rid to update base page record and add to log
@@ -121,7 +120,6 @@ class Table:
 
             updated_records = {}
             updated_base_pages = {}
-            # for frame in range(buffer.frame_count - 1, BASE_PAGE_COUNT - 1, -1):
             tp_start_frame_index = BASE_PAGE_COUNT
             tp_end_frame_index = merge_buffer.frame_count - 1
 
@@ -159,10 +157,10 @@ class Table:
                     # Process is still working, wait for next round when all the resources are available
                     print(e)
                     del merge_buffer
-                    self.merge_lock.release()
+                    self.access_lock.release()
                     return
             del merge_buffer
-        self.merge_lock.release()
+        self.access_lock.release()
 
     def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_idx: int, tail_pg_frm_idx: int, tail_rid: int):
         # performs the BasePage update for the merge process
@@ -237,7 +235,7 @@ class Table:
         return rid
 
     def write_new_record(self, record: Record, rid: int) -> bool:
-        self.merge_lock.acquire()
+        self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
         page_rg = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
@@ -257,11 +255,11 @@ class Table:
         frame.access_ct += 1
         frame.pin.release()
 
-        self.merge_lock.release()
+        self.access_lock.release()
         return True
 
     def update_record(self, updated_rec: Record, rid: int) -> bool:
-        self.merge_lock.acquire()
+        self.access_lock.acquire()
 
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
@@ -353,11 +351,11 @@ class Table:
         buffer_base_pg_frame.dirty_bit = True
         buffer_base_pg_frame.pin.release()
         self.page_range_data[pg_range]['num_updates'] += 1
-        self.merge_lock.release()
+        self.access_lock.release()
         return True
 
     def read_record(self, rid) -> Record:
-        self.merge_lock.acquire()
+        self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
@@ -384,7 +382,7 @@ class Table:
 
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODE_COL]:
-            self.merge_lock.release()
+            self.access_lock.release()
             # record rid is same as its base rid
             return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
 
@@ -403,9 +401,6 @@ class Table:
         ind_frame_index = self.bufferpool.frame_directory.get(ind_frame_info)
         buffer_ind_pg_frame = self.bufferpool.frames[ind_frame_index]
 
-        # Pin page while accessing it
-        #buffer_ind_pg_frame.pin.acquire()
-
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
                 column_update_indices.append(i)
@@ -413,11 +408,8 @@ class Table:
         for index in column_update_indices:
             user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
 
-        # Unpin Page once done
-        #buffer_ind_pg_frame.pin.release()
-
         # done with tail Page
-        self.merge_lock.release()
+        self.access_lock.release()
         return Record(all_entries[KEY_COLUMN],
                       buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind),
                       rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
