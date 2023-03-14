@@ -371,13 +371,13 @@ class Table:
 
         # Pin Page while reading
         buffer_base_pg_frame = self.bufferpool.frames[frame_index]
-        buffer_base_pg_frame.pin.acquire()
+        #buffer_base_pg_frame.pin.acquire()
 
         for col in range(self.num_columns + META_COLUMN_COUNT):
             all_entries.append(buffer_base_pg_frame.all_columns[col].read(page_ind))
 
         # Unpin Page once done
-        buffer_base_pg_frame.pin.release()
+        #buffer_base_pg_frame.pin.release()
 
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODE_COL]:
@@ -401,7 +401,7 @@ class Table:
         buffer_ind_pg_frame = self.bufferpool.frames[ind_frame_index]
 
         # Pin page while accessing it
-        buffer_ind_pg_frame.pin.acquire()
+        #buffer_ind_pg_frame.pin.acquire()
 
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
@@ -411,7 +411,7 @@ class Table:
             user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
 
         # Unpin Page once done
-        buffer_ind_pg_frame.pin.release()
+        #buffer_ind_pg_frame.pin.release()
 
         # done with tail Page
         self.merge_lock.release()
