@@ -1,11 +1,12 @@
-from lstore.index import Index
-from lstore.bufferpool import *
-from lstore.record import *
-from lstore.page import *
-import threading
-import pickle
 import math
 import os
+import pickle
+
+from lstore.bufferpool import *
+from lstore.index import Index
+from lstore.page import *
+from lstore.record import *
+
 
 class PageRange:
     def __init__(self, num_columns: int, parent_key: int, pr_key: int):
@@ -234,7 +235,7 @@ class Table:
         }
         return rid
 
-    def write_new_record(self, record: Record, rid: int) -> bool:
+    def write_new_rec(self, record: Record, rid: int) -> bool:
         self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
         page_rg = pg_dir_rid.get('page_range')

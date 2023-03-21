@@ -1,7 +1,9 @@
+from random import choice, randrange
+from time import process_time
+
 from lstore.db import Database
 from lstore.query import Query
-from time import process_time
-from random import choice, randrange
+
 path = './main'
 import shutil
 shutil.rmtree(path)

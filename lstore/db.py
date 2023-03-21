@@ -1,7 +1,9 @@
-from lstore.table import Table
-from lstore.bufferpool import *
 import os
 import pickle
+
+from lstore.bufferpool import *
+from lstore.table import Table
+
 
 class Database:
     def __init__(self):

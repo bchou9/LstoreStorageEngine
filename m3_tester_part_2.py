@@ -1,9 +1,9 @@
+from random import randint, seed
+
 from lstore.db import Database
 from lstore.query import Query
 from lstore.transaction import Transaction
 from lstore.transaction_worker import TransactionWorker
-
-from random import choice, randint, sample, seed
 
 db = Database()
 db.open('./ECS165')
@@ -15,7 +15,6 @@ grades_table = db.get_table('Grades')
 query = Query(grades_table)
 
 # dictionary for records to test the database: test directory
-records = {}
 
 number_of_records = 5000 #1000
 number_of_transactions = 100
@@ -57,7 +56,7 @@ for i in range(num_threads):
 # x update on every column
 for j in range(number_of_operations_per_record):
     for key in keys:
-        #updated_columns = [None, None, None, None, None]
+        #updated_cols = [None, None, None, None, None]
         updated_columns = [None, None, None, None, None, None, None, None, None, None]
 
         for i in range(2, grades_table.num_columns):
@@ -69,7 +68,8 @@ for j in range(number_of_operations_per_record):
             # update our test directory
             records[key][i] = value
             #transactions[key % number_of_transactions].add_query(query.select, grades_table, key, 0, [1, 1, 1, 1, 1])
-            transactions[key % number_of_transactions].add_query(query.select, grades_table, key, 0, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+            transactions[key % number_of_transactions].add_query(query.select,
+                                                                 grades_table, key, 0, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
             transactions[key % number_of_transactions].add_query(query.update, grades_table, key, *updated_columns)
             updated_columns[i] = None
 print("Update finished")

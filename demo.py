@@ -1,5 +1,6 @@
-from time import process_time
 from random import choice, randrange
+from time import process_time
+
 from lstore.db import Database
 from lstore.query import Query
 

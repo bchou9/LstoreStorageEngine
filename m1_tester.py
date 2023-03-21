@@ -1,9 +1,8 @@
+import shutil
+from random import randint, sample, seed
+
 from lstore.db import Database
 from lstore.query import Query
-
-from random import choice, randint, sample, seed
-
-import shutil
 
 path = './ECS165'
 shutil.rmtree(path)
@@ -14,8 +13,8 @@ db.open(path)
 #   Student Id and 4 grades
 #   The first argument is name of the table
 #   The second argument is the number of columns
-#   The third argument is determining the which columns will be primay key
-#       Here the first column would be student id and primary key
+#   The third argument is determining the which columns will be primay key_val
+#       Here the first column would be student id and primary key_val
 grades_table = db.create_table('Grades', 5, 0)
 
 # create a query class for the grades table
@@ -37,7 +36,7 @@ for i in range(0, number_of_records):
 
     records[key] = [key, randint(0, 20), randint(0, 20), randint(0, 20), randint(0, 20)]
     query.insert(*records[key])
-    # print('inserted', records[key])
+    # print('inserted', records[key_val])
 print("Insert finished")
 
 # Check inserted records using select query
@@ -53,7 +52,7 @@ for key in records:
         print('select error on', key, ':', record, ', correct:', records[key])
     else:
         pass
-        # print('select on', key, ':', record)
+        # print('select on', key_val, ':', record)
 
 for key in records:
     updated_columns = [None, None, None, None, None]
@@ -75,7 +74,7 @@ for key in records:
             print('update error on', original, 'and', updated_columns, ':', record, ', correct:', records[key])
         else:
             pass
-            # print('update on', original, 'and', updated_columns, ':', record)
+            # print('update on', original, 'and', updated_cols, ':', record)
         updated_columns[i] = None
 
 keys = sorted(list(records.keys()))
@@ -84,7 +83,7 @@ for c in range(0, grades_table.num_columns):
     for i in range(0, number_of_aggregates):
         r = sorted(sample(range(0, len(keys)), 2))
         # calculate the sum form test directory
-        column_sum = sum(map(lambda key: records[key][c], keys[r[0]: r[1] + 1]))
+        column_sum = sum(map(lambda key_val: records[key_val][c], keys[r[0]: r[1] + 1]))
         result = query.sum(keys[r[0]], keys[r[1]], c)
         if column_sum != result:
             print('sum error on [', keys[r[0]], ',', keys[r[1]], ']: ', result, ', correct: ', column_sum)

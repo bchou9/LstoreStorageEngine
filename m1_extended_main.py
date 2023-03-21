@@ -1,10 +1,10 @@
-from lstore.db import Database
-from lstore.query import Query
-from time import process_time
-from random import choice, randrange
-
 # Student Id and 4 grades
 import shutil
+from random import choice, randrange
+from time import process_time
+
+from lstore.db import Database
+from lstore.query import Query
 
 path = './ECS165'
 shutil.rmtree(path)

@@ -1,9 +1,8 @@
+import shutil
+from random import randint, sample, seed
+
 from lstore.db import Database
 from lstore.query import Query
-
-from random import choice, randint, sample, seed
-
-import shutil
 
 path = './ECS165'
 shutil.rmtree(path)
@@ -13,8 +12,8 @@ db.open(path)
 #   Student Id and 9 grades
 #   The first argument is name of the table
 #   The second argument is the number of columns
-#   The third argument is determining the which columns will be primay key
-#       Here the first column would be student id and primary key
+#   The third argument is determining the which columns will be primay key_val
+#       Here the first column would be student id and primary key_val
 grades_table = db.create_table('Grades', 10, 0)
 
 # create a query class for the grades table
@@ -65,7 +64,7 @@ for key in keys:
         print('select error on', key, ':', record.columns, ', correct:', r)
     else:
         pass
-        # print('select on', key, ':', record)
+        # print('select on', key_val, ':', record)
 print("Select finished")
 
 # x update on every column
@@ -94,13 +93,13 @@ for _ in range(number_of_updates):
                 print('\t\t correct', records[key])
             else:
                 pass
-                # print('update on', original, 'and', updated_columns, ':', record)
+                # print('update on', original, 'and', updated_cols, ':', record)
             updated_columns[i] = None
 print("Update finished")
 
 for i in range(0, number_of_aggregates):
     r = sorted(sample(range(0, len(keys)), 2))
-    column_sum = sum(map(lambda key: records[key][0], keys[r[0]: r[1] + 1]))
+    column_sum = sum(map(lambda key_val: records[key_val][0], keys[r[0]: r[1] + 1]))
     result = query.sum(keys[r[0]], keys[r[1]], 0)
     if column_sum != result:
         print('sum error on [', keys[r[0]], ',', keys[r[1]],

@@ -1,6 +1,3 @@
-from lstore.table import Table, Record
-from lstore.index import Index
-from lstore.config import GREEN, BOLD, UNDERLINE, END
 import threading
 
 class TransactionWorker:
@@ -8,7 +5,9 @@ class TransactionWorker:
     """
     # Creates a transaction worker object.
     """
-    def __init__(self, transactions = []):
+    def __init__(self, transactions=None):
+        if transactions is None:
+            transactions = []
         self.stats = []
         self.transactions = transactions
         self.result = 0

@@ -1,9 +1,10 @@
+import shutil
+from random import randint, seed
+
 from lstore.db import Database
 from lstore.query import Query
 from lstore.transaction import Transaction
 from lstore.transaction_worker import TransactionWorker
-from random import choice, randint, sample, seed
-import shutil
 
 path = './ECS165'
 shutil.rmtree(path)
@@ -30,7 +31,8 @@ try:
     grades_table.index.create_index(3)
     grades_table.index.create_index(4)
 except Exception as e:
-    print('Index API not implemented properly, tests may fail.')
+    print('Index API not implemented properly, tests may fail:')
+    print(e)
 
 keys = []
 records = {}

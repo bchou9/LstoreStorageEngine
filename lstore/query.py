@@ -1,6 +1,8 @@
 import threading
 from copy import deepcopy
+
 from lstore.record import *
+
 
 class Query:
     def __init__(self, table):
@@ -38,7 +40,7 @@ class Query:
                     val = self.table.index.btrees[i].get(columns[i])
                     val.append(new_rid)
             self.lock.release()
-            return self.table.write_new_record(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
+            return self.table.write_new_rec(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
 
@@ -92,11 +94,11 @@ class Query:
     def sum(self, start_range, end_range, aggregate_column_index):
         if 0 <= aggregate_column_index <= self.table.num_columns \
                 and start_range >= 0 and end_range >= 0:
-            sum = 0
+            sum_val = 0
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
             for rid in all_keys_in_range:
-                sum += self.table.read_record(rid).columns[aggregate_column_index]
-            return sum
+                sum_val += self.table.read_record(rid).columns[aggregate_column_index]
+            return sum_val
         else:
             return False
 

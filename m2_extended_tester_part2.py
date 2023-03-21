@@ -1,7 +1,7 @@
+from random import randint, sample, seed
+
 from lstore.db import Database
 from lstore.query import Query
-
-from random import choice, randint, sample, seed
 
 db = Database()
 db.open('./ECS165')

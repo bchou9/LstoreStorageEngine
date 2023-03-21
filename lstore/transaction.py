@@ -1,7 +1,3 @@
-import threading
-from lstore.table import Table, Record
-from lstore.index import Index
-
 class Transaction:
 
     """
@@ -23,7 +19,8 @@ class Transaction:
         self.queries.append((query, args))
         self.table = table
 
-    # If you choose to implement this differently this method must still return True if transaction commits or False on abort
+    # If you choose to implement this differently this method must still return True
+    # if transaction commits or False on abort
     def run(self):
         valid_rid, current_record = None, None
         for query, args in self.queries:
@@ -56,7 +53,7 @@ class Transaction:
             
             # Execute query
             result = query(*args)
-            if result == False:
+            if result is False:
                 # If the query has failed the transaction should abort
                 return self.abort(query, valid_rid)
         return self.commit(valid_rid)
@@ -65,11 +62,13 @@ class Transaction:
         # Overwrite all the changes with previous data, only when the thread aborted
         if roll_back_op.__name__ == 'insert':
             log_file = open('./ECS165/log.txt', 'a')
-            log_file.write(f"THREAD ABORTED: Command [ Insert rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
+            log_file.write(f"THREAD ABORTED: Command [ Insert rid: {roll_back_rid} ]. "
+                           f"This could happen from system crashes or no-wait 2PL locking.\n")
 
         if roll_back_op.__name__ == 'update' or roll_back_op.__name__ == 'delete':
             log_file = open('./ECS165/log.txt', 'a')
-            log_file.write(f"THREAD ABORTED: Command [ {roll_back_op.__name__.capitalize()} rid: {roll_back_rid} ]. This could happen from system crashes or no-wait 2PL locking.\n")
+            log_file.write(f"THREAD ABORTED: Command [ {roll_back_op.__name__.capitalize()} rid: {roll_back_rid} ]. "
+                           f"This could happen from system crashes or no-wait 2PL locking.\n")
 
             roll_back_data = self.table.read_record(roll_back_rid)
             self.table.update_record(roll_back_data, roll_back_rid)
