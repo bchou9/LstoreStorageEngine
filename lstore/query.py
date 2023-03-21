@@ -52,8 +52,6 @@ class Query:
                     for i in range(len(query_columns)):
                         if query_columns[i] == 0:
                             selected_record.columns[i] = None
-                        else:
-                            continue
                     record_return_list.append(selected_record)
                 else:
                     return False

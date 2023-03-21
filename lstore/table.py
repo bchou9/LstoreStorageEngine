@@ -230,7 +230,7 @@ class Table:
             'page_index': self.num_base_records % ENTRIES_PER_PAGE_RANGE % ENTRIES_PER_PAGE,
             'tps': 0,
             'deleted': False,
-            'is_base_record': True
+            'is_base_rec': True
         }
         return rid
 
@@ -239,7 +239,7 @@ class Table:
         pg_dir_rid = self.page_directory.get(rid)
         page_rg = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_record')
+        is_base_rec = pg_dir_rid.get('is_base_rec')
 
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
             self.bufferpool.load_page(self.name, self.num_columns, page_rg, base_pg, is_base_rec)
@@ -264,7 +264,7 @@ class Table:
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_record')
+        is_base_rec = pg_dir_rid.get('is_base_rec')
         page_ind = pg_dir_rid.get('page_index')
 
         # begin working with Base
@@ -294,7 +294,7 @@ class Table:
             'page_range': pg_range,
             'tail_page': tail_page_index,
             'page_index': page_ranges_inst.num_tail_records % ENTRIES_PER_PAGE,
-            'is_base_record': False
+            'is_base_rec': False
         }
 
         new_update_rid = self.num_records
@@ -359,7 +359,7 @@ class Table:
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_record')
+        is_base_rec = pg_dir_rid.get('is_base_rec')
         page_ind = pg_dir_rid.get('page_index')
         all_entries = []
 
@@ -391,7 +391,7 @@ class Table:
 
         # begin with tail page
         ind_dict_tail_pg = ind_dict.get('tail_page')
-        ind_dict_is_base_rec = ind_dict.get("is_base_record")
+        ind_dict_is_base_rec = ind_dict.get("is_base_rec")
         ind_dict_pg_index = ind_dict.get('page_index')
 
         if not self.bufferpool.is_record_in_pool(self.name, ind_dict):

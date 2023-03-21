@@ -17,36 +17,35 @@ class Frame:
 class Bufferpool:
     def __init__(self, path_to_root):
         self.frames = []
-        self.frame_directory = {}  #(table_name, page_range, base_or_tail_page_index, is_base_record)
+        self.frame_directory = {}  #(table_name, page_range, base_or_tail_page_index, is_base_rec)
         self.frame_count = 0
         self.path_to_root = path_to_root
         self.merge_buffer = False
 
-    def is_record_in_pool(self, table_name, record_info: dict) -> bool:
-        is_base_record = record_info.get("is_base_record")
-        page_range = record_info.get("page_range")
-        if is_base_record:
-            return (table_name, page_range, record_info.get("base_page"), is_base_record) in self.frame_directory
+    def is_record_in_pool(self, table_name, rec_info: dict) -> bool:
+        is_base_rec = rec_info.get("is_base_rec")
+        pg_range = rec_info.get("page_range")
+        if is_base_rec:
+            return (table_name, pg_range, rec_info.get("base_page"), is_base_rec) in self.frame_directory
         else:
-            return (table_name, page_range, record_info.get("tail_page"), is_base_record) in self.frame_directory
+            return (table_name, pg_range, rec_info.get("tail_page"), is_base_rec) in self.frame_directory
 
-    def get_page_frame(self, table_name, record_info: dict) -> int:
-        is_base_record = record_info.get("is_base_record")
-        page_range = record_info.get("page_range")
+    def get_page_frame(self, table_name, rec_info: dict) -> int:
+        is_base_rec = rec_info.get("is_base_rec")
+        pg_range = rec_info.get("page_range")
 
-        if is_base_record:
-            return self.frame_directory.get((table_name, page_range, record_info.get("base_page"), is_base_record))
+        if is_base_rec:
+            return self.frame_directory.get((table_name, pg_range, rec_info.get("base_page"), is_base_rec))
         else:
-            return self.frame_directory.get((table_name, page_range, record_info.get("tail_page"), is_base_record))
+            return self.frame_directory.get((table_name, pg_range, rec_info.get("tail_page"), is_base_rec))
 
-    def load_page(self, table_name: str, num_columns: int, page_range_index: int, base_page_index: int,
-                  is_base_record: bool):
-        if not is_base_record:
-            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
-                           f"tail_pages/tail_page_{base_page_index}.bin"
+    def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, base_pg_ind: int, is_base_rec: bool):
+        if not is_base_rec:
+            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
+                           f"tail_pages/tail_page_{base_pg_ind}.bin"
         else:
-            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{page_range_index}/" \
-                           f"base_page_{base_page_index}.bin"
+            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
+                           f"base_page_{base_pg_ind}.bin"
 
         if self.frame_count == BUFFERPOOL_FRAME_CT and not self.merge_buffer:
             # Evict a frame
@@ -82,9 +81,9 @@ class Bufferpool:
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 
         self.reload_page(frame_index)
-
-        self.frame_directory[(table_name, page_range_index, base_page_index, is_base_record)] = frame_index
-        self.frames[frame_index].tuple_key = (table_name, page_range_index, base_page_index, is_base_record)
+        frame_info = (table_name, pg_range_ind, base_pg_ind, is_base_rec)
+        self.frame_directory[frame_info] = frame_index
+        self.frames[frame_index].tuple_key = frame_info
         if self.frame_count < BUFFERPOOL_FRAME_CT or self.merge_buffer:
             self.frame_count += 1
         return frame_index

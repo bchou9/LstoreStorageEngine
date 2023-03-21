@@ -22,12 +22,10 @@ class Database:
                         self.table_directory = pickle.load(pkl_file)
             self.root_name = path
             for table_name in self.table_directory:
-                path_table = self.table_directory[table_name].get("table_path_name")
-                temp_table = Table(table_name, self.table_directory[table_name].get("num_columns"),\
-                                   self.table_directory[table_name].get("key"), \
-                                   path_table, \
-                                   self.bufferpool, \
-                                   False)
+                table_inst = self.table_directory[table_name]
+                path_table = table_inst.get("table_path_name")
+                temp_table = Table(table_name, table_inst.get("num_columns"), table_inst.get("key"), path_table,
+                                   self.bufferpool, False)
                 with open(f"{path_table}/page_directory.pkl", "rb") as page_directory:
                     temp_table.page_directory = pickle.load(page_directory)
                 page_directory.close()
