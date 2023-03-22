@@ -40,13 +40,13 @@ class Bufferpool:
         else:
             return self.frame_directory.get((table_name, pg_range, rec_info.get("tail_page"), is_base_rec))
 
-    def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, base_pg_ind: int, is_base_rec: bool):
+    def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, pg_ind: int, is_base_rec: bool):
         if not is_base_rec:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
-                           f"tail_pages/tail_page_{base_pg_ind}.bin"
+                           f"tail_pages/tail_page_{pg_ind}.bin"
         else:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
-                           f"base_page_{base_pg_ind}.bin"
+                           f"base_page_{pg_ind}.bin"
 
         if self.frame_count == BUFFERPOOL_FRAME_CT and not self.merge_buffer:
             # Evict a frame if the bufferpool is full and is not being used to merge tail pages
@@ -82,7 +82,7 @@ class Bufferpool:
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 
         self.reload_page(frame_index)
-        frame_info = (table_name, pg_range_ind, base_pg_ind, is_base_rec)
+        frame_info = (table_name, pg_range_ind, pg_ind, is_base_rec)
         self.frame_directory[frame_info] = frame_index
         self.frames[frame_index].tuple_key = frame_info
         if self.frame_count < BUFFERPOOL_FRAME_CT or self.merge_buffer:
