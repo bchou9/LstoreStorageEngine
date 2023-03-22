@@ -91,11 +91,11 @@ class Table:
     def __merge(self):
         self.access_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
-            tail_page_frame_idx = self.bufferpool.frames[i]
+            tail_pg_frm_idx = self.bufferpool.frames[i]
 
-            if tail_page_frame_idx.dirty_bit:
-                write_to_disk(tail_page_frame_idx.path_to_page_on_disk, tail_page_frame_idx.all_columns)
-                tail_page_frame_idx.dirty_bit = False
+            if tail_pg_frm_idx.dirty_bit:
+                write_to_disk(tail_pg_frm_idx.path_to_page_on_disk, tail_pg_frm_idx.all_columns)
+                tail_pg_frm_idx.dirty_bit = False
 
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
@@ -124,8 +124,8 @@ class Table:
             tp_start_frame_index = BASE_PAGE_COUNT
             tp_end_frame_index = merge_buffer.frame_count - 1
 
-            for tail_page_frame_idx in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
-                tail_pg_frame = merge_buffer.frames[tail_page_frame_idx]
+            for tail_pg_frm_idx in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
+                tail_pg_frame = merge_buffer.frames[tail_pg_frm_idx]
                 base_rid_col = tail_pg_frame.all_columns[BASE_RID_COL]
                 for tail_rec_idx in range(ENTRIES_PER_PAGE -1, -1, -1):
                     # When scanning the tail pages, for each tail record, we need to determine its
@@ -137,7 +137,7 @@ class Table:
                         # latest update found
                         tail_rid = tail_pg_frame.all_columns[RID_COLUMN].read(tail_rec_idx)
 
-                        self.__base_page_update(merge_buffer, base_rid, tail_rec_idx, tail_page_frame_idx, tail_rid)
+                        self.__base_page_update(merge_buffer, base_rid, tail_rec_idx, tail_pg_frm_idx, tail_rid)
 
                         updated_records[base_rid] = True
                         base_page_info = self.page_directory.get(base_rid)
