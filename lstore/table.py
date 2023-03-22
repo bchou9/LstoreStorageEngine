@@ -9,12 +9,10 @@ from lstore.record import *
 
 
 class PageRange:
-    def __init__(self, num_columns: int, parent_key: int, pr_key: int):
-        self.num_columns = num_columns
-        self.table_key = parent_key
-        self.key = pr_key
+    def __init__(self):
         self.num_tail_pages = 0
         self.num_tail_records = 0
+        self.num_updates = 0
 
 class Table:
     def __init__(self, name: str, num_columns: int, key: int, path: str = None, bufferpool: Bufferpool = None,
@@ -24,12 +22,10 @@ class Table:
         self.key = key
         self.table_path = path
         self.num_base_records = 0
-        self.num_tail_records = 0
         self.num_records = 0
         self.index = Index(self)
         self.page_ranges = []
-        self.page_range_data = {}
-        self.page_ranges.append(PageRange(num_columns, key, 0))
+        self.page_ranges.append(PageRange())
         self.num_page_ranges = 0
         self.bufferpool = bufferpool
         self.page_directory = {}
@@ -52,19 +48,12 @@ class Table:
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}")
             for i in range(BASE_PAGE_COUNT):
                 base_page_file = open(f"{self.table_path}/page_range_{self.num_page_ranges}/base_page_{i}.bin", "wb")
-                for j in range(self.num_columns+META_COLUMN_COUNT):
+                for j in range(self.num_columns + META_COLUMN_COUNT):
                     base_page_file.write(bytearray(PAGE_SIZE))
                 base_page_file.close()
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages")
 
-            self.page_range_data[self.num_page_ranges] = {
-                "tail_page_count": 0,
-                "num_tail_records": 0,
-                "num_updates": 0,
-                "path_to_tail_pages": f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages"
-            }
-
-            tail_page_ct = self.page_range_data[self.num_page_ranges].get("tail_page_count")
+            tail_page_ct = self.page_ranges[self.num_page_ranges].num_tail_pages
             self._allocate_new_tail_page(self.num_page_ranges, tail_page_ct)
             self.num_page_ranges += 1
 
@@ -75,12 +64,11 @@ class Table:
             new_tail.write(bytearray(PAGE_SIZE))
         new_tail.close()
         self.page_ranges[page_range_ind].num_tail_pages += 1
-        self.page_range_data[page_range_ind]["tail_page_count"] += 1
         return True
 
     def merge(self, rid: int):
         rid_inst = self.page_directory.get(rid)
-        if self.page_range_data[rid_inst.get('page_range')].get('num_updates') % MERGE_TRIGGER == 0:
+        if self.page_ranges[rid_inst.get('page_range')].num_updates % MERGE_TRIGGER == 0:
             merge_thread = threading.Thread(target=self.__merge)
             merge_thread.daemon = True
             merge_thread.start()
@@ -193,10 +181,7 @@ class Table:
         self.name = table_data["name"]
         self.column_names = table_data["column_names"]
         self.num_page_ranges = table_data["num_page_ranges"]
-        self.key = table_data["key"]
         self.num_base_records = table_data["num_base_records"]
-        self.num_tail_records = table_data["num_tail_records"]
-        self.page_range_data = table_data["page_range_data"]
         self.num_columns = table_data["num_columns"]
         self.num_records = table_data["num_records"]
         self.table_path = table_data["table_path"]
@@ -206,10 +191,7 @@ class Table:
             "name": self.name,
             "column_names": self.column_names,
             "num_page_ranges": self.num_page_ranges,
-            "key": self.key,
             "num_base_records": self.num_base_records,
-            "num_tail_records": self.num_tail_records,
-            "page_range_data": self.page_range_data,
             "num_columns": self.num_columns,
             "num_records": self.num_records,
             "table_path": self.table_path,
@@ -229,7 +211,7 @@ class Table:
         self.num_records += 1
 
         if self.num_base_records / ENTRIES_PER_PAGE_RANGE > self.num_page_ranges - 1:
-            self.page_ranges.append(PageRange(self.num_columns, self.key, len(self.page_ranges)))
+            self.page_ranges.append(PageRange())
             self._allocate_page_range_to_disk()
         self.page_directory[rid] = {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
@@ -289,14 +271,13 @@ class Table:
         self.num_records += 1
         # if page range needs new tail page
         page_ranges_inst = self.page_ranges[pg_range]
-        if math.floor(page_ranges_inst.num_tail_records / ENTRIES_PER_PAGE) > \
-                self.page_range_data[pg_range]["tail_page_count"] - 1:
-            self._allocate_new_tail_page(pg_range, self.page_range_data[pg_range]["tail_page_count"])
+
+        tail_pg_ct = self.page_ranges[pg_range].num_tail_pages
+        if math.floor(page_ranges_inst.num_tail_records / ENTRIES_PER_PAGE) > tail_pg_ct - 1:
+            self._allocate_new_tail_page(pg_range, tail_pg_ct)
 
         tail_page_index = math.floor(page_ranges_inst.num_tail_records / ENTRIES_PER_PAGE)
         page_ranges_inst.num_tail_records += 1
-        self.page_range_data[pg_range]["num_tail_records"] += 1
-        self.num_tail_records += 1
 
         self.page_directory[self.num_records] = {
             'page_range': pg_range,
@@ -358,7 +339,7 @@ class Table:
         # end with updating the Base
         buffer_base_pg_frame.dirty_bit = True
         buffer_base_pg_frame.pin.release()
-        self.page_range_data[pg_range]['num_updates'] += 1
+        self.page_ranges[pg_range].num_updates += 1
         self.access_lock.release()
         return True
 
