@@ -125,11 +125,17 @@ class Table:
             tp_end_frame_index = merge_buffer.frame_count - 1
 
             for tail_page_frame_idx in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
+                tail_pg_frame = merge_buffer.frames[tail_page_frame_idx]
+                base_rid_col = tail_pg_frame.all_columns[BASE_RID_COL]
                 for tail_rec_idx in range(ENTRIES_PER_PAGE -1, -1, -1):
-                    base_rid = merge_buffer.frames[tail_page_frame_idx].all_columns[BASE_RID_COL].read(tail_rec_idx)
+                    # When scanning the tail pages, for each tail record, we need to determine its
+                    # corresponding base record. So use a BaseRID column, that tracks the RID of the
+                    # original base record for each tail record. Once the merged base pages are created,
+                    # the page directory is updated to point to the new pages.
+                    base_rid = base_rid_col.read(tail_rec_idx)
                     if base_rid not in updated_records:
                         # latest update found
-                        tail_rid = merge_buffer.frames[tail_page_frame_idx].all_columns[RID_COLUMN].read(tail_rec_idx)
+                        tail_rid = tail_pg_frame.all_columns[RID_COLUMN].read(tail_rec_idx)
 
                         self.__base_page_update(merge_buffer, base_rid, tail_rec_idx, tail_page_frame_idx, tail_rid)
 
@@ -177,8 +183,8 @@ class Table:
             if schema_encoding & (1 << i - META_COLUMN_COUNT) > 0:
                 column_update_indices.append(i)
 
+        tail_pg_frame = buffer.frames[tail_pg_frm_idx]
         for col_idx in column_update_indices:
-            tail_pg_frame = buffer.frames[tail_pg_frm_idx]
             base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_idx), page_ind)
 
         self.page_directory[base_rid]['tps'] = tail_rid

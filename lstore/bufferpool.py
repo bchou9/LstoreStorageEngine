@@ -49,7 +49,7 @@ class Bufferpool:
                            f"base_page_{base_pg_ind}.bin"
 
         if self.frame_count == BUFFERPOOL_FRAME_CT and not self.merge_buffer:
-            # Evict a frame
+            # Evict a frame if the bufferpool is full and is not being used to merge tail pages
             index = 0
             frame_index = 0
             last_page = self.frames[0]
