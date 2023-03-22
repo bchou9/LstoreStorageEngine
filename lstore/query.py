@@ -29,6 +29,7 @@ class Query:
             
         if len(list(columns)) == self.table.num_columns:
             self.lock.acquire()
+
             for col in columns:
                 if col is None:
                     return False
@@ -39,7 +40,9 @@ class Query:
                 else:
                     val = self.table.index.btrees[i].get(columns[i])
                     val.append(new_rid)
+
             self.lock.release()
+
             return self.table.write_new_rec(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False
@@ -62,7 +65,6 @@ class Query:
             return False
 
     def update(self, key, *columns):
-        self.lock.acquire()
 
         valid_rid = self.table.index.locate(0, key)[0]
         if valid_rid is None or list(columns)[0]:
@@ -70,6 +72,8 @@ class Query:
 
         if len(list(columns)) == self.table.num_columns and list(columns)[0] is None and valid_rid is not None:
             self.table.merge(valid_rid)
+
+            self.lock.acquire()
 
             current_record = self.table.read_record(valid_rid)
             current_record_data = deepcopy(current_record.columns)
@@ -86,14 +90,14 @@ class Query:
                     continue
 
             self.lock.release()
+
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
             return
         else:
             return False
 
     def sum(self, start_range, end_range, aggregate_column_index):
-        if 0 <= aggregate_column_index <= self.table.num_columns \
-                and start_range >= 0 and end_range >= 0:
+        if 0 <= aggregate_column_index <= self.table.num_columns and start_range >= 0 and end_range >= 0:
             sum_val = 0
             all_keys_in_range = self.table.index.locate_range(start_range, end_range, 0)
             for rid in all_keys_in_range:

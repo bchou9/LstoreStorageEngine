@@ -243,6 +243,7 @@ class Table:
 
     def write_new_rec(self, record: Record, rid: int) -> bool:
         self.access_lock.acquire()
+
         pg_dir_rid = self.page_directory.get(rid)
         page_rg = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')
