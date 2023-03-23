@@ -124,7 +124,6 @@ class Table:
                     if base_rid not in updated_records:
                         # latest update found
                         tail_rid = tail_pg_frame.all_columns[RID_COLUMN].read(tail_rec_idx)
-
                         self.__base_page_update(merge_buffer, base_rid, tail_rec_idx, tail_pg_frm_idx, tail_rid)
 
                         updated_records[base_rid] = True
@@ -148,6 +147,7 @@ class Table:
                 try:
                     if self.bufferpool.is_record_in_pool(self.name, record_info_instance):
                         self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, record_info_instance))
+                        #TODO: use get page frame function in rest of table.py
                 except Exception as e:
                     # Process is still working, wait for next round when all the resources are available
                     print(e)
@@ -158,7 +158,7 @@ class Table:
         self.access_lock.release()
 
     def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_idx: int, tail_pg_frm_idx: int, tail_rid: int):
-        # performs the BasePage update for the merge process
+        # performs the merging of the tail records with the base page
         column_update_indices = []
         base_record_info = self.page_directory.get(base_rid)
         base_pg_ind = base_record_info.get('base_page')
@@ -175,6 +175,9 @@ class Table:
         for col_idx in column_update_indices:
             base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_idx), page_ind)
 
+        # TPS is a lineage information that is kept in every base page and tracks the RID of
+        # the last tail record (TID) that has been applied (merged) to a base page.
+        # The TID space could be from 2^64 to 0, decreasing monotonically.
         self.page_directory[base_rid]['tps'] = tail_rid
 
     def populate_data_members(self, table_data):
