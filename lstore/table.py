@@ -179,6 +179,7 @@ class Table:
 
     def populate_data_members(self, table_data):
         self.name = table_data["name"]
+        self.key = table_data["key"]
         self.column_names = table_data["column_names"]
         self.num_page_ranges = table_data["num_page_ranges"]
         self.num_base_records = table_data["num_base_records"]
@@ -189,6 +190,7 @@ class Table:
     def close_table_page_directory(self):
         self.page_directory["table_data"] = {
             "name": self.name,
+            "key": self.key,
             "column_names": self.column_names,
             "num_page_ranges": self.num_page_ranges,
             "num_base_records": self.num_base_records,
