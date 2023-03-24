@@ -67,8 +67,8 @@ class Table:
         return True
 
     def merge(self, rid: int):
-        rid_inst = self.page_directory.get(rid)
-        if self.page_ranges[rid_inst.get('page_range')].num_updates % MERGE_TRIGGER == 0:
+        page_from_rid = self.page_directory.get(rid)
+        if self.page_ranges[page_from_rid.get('page_range')].num_updates % MERGE_TRIGGER == 0:
             merge_thread = threading.Thread(target=self.__merge)
             merge_thread.daemon = True
             merge_thread.start()
@@ -129,29 +129,30 @@ class Table:
                         # latest update found
                         base_rid_to_update = base_rid
                         tail_rec_idx_update = tail_rec_idx
-
+                        #TODO move below to outer for loop and put into function
                         updated_records[base_rid_to_update] = True
-                        base_page_info = self.page_directory.get(base_rid_to_update)
-                        base_page = base_page_info.get('base_page')
+                        page_from_rid = self.page_directory.get(base_rid_to_update)
+                        base_page = page_from_rid.get('base_page')
                         updated_base_pages[base_page] = True
                 self.__base_page_update(merge_buffer, base_rid_to_update, tail_rec_idx_update, tail_pg_frame)
 
             # commit updated base page to disk
             for bp_frame in updated_base_pages:
+                #TODO put into function
                 merge_buffer.frames[bp_frame].pin.acquire()
                 merge_buffer.frames[bp_frame].dirty_bit = True
                 merge_buffer.commit_page(bp_frame)
                 merge_buffer.frames[bp_frame].pin.release()
 
             # load back update base page from disk to update bufferpool
-            for base_page in updated_base_pages:
-                page_dir_index = base_page * ENTRIES_PER_PAGE
+            for updated_base_page in updated_base_pages:
+                updated_base_page_rid = updated_base_page * ENTRIES_PER_PAGE
 
                 # Check if all the resources are available to merge
-                record_info_instance = self.page_directory.get(page_dir_index)
+                page_from_rid = self.page_directory.get(updated_base_page_rid)
                 try:
-                    if self.bufferpool.is_record_in_pool(self.name, record_info_instance):
-                        self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, record_info_instance))
+                    if self.bufferpool.is_record_in_pool(self.name, page_from_rid):
+                        self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, page_from_rid))
                         #TODO: use get page frame function in rest of table.py
                 except Exception as e:
                     # Process is still working, wait for next round when all the resources are available
@@ -165,9 +166,9 @@ class Table:
     def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_rec_idx: int, tail_pg_frame: Frame):
         # performs the merging of the tail records with the base page
         column_update_indices = []
-        base_record_info = self.page_directory.get(base_rid)
-        base_pg_ind = base_record_info.get('base_page')
-        page_ind = base_record_info.get('page_index')
+        page_from_rid = self.page_directory.get(base_rid)
+        base_pg_ind = page_from_rid.get('base_page')
+        page_ind = page_from_rid.get('page_index')
 
         base_pg_frame = buffer.frames[base_pg_ind]
         schema_encoding = base_pg_frame.all_columns[SCHEMA_ENCODE_COL].read(page_ind)
@@ -237,15 +238,11 @@ class Table:
         self.access_lock.acquire()
 
         pg_dir_rid = self.page_directory.get(rid)
-        page_rg = pg_dir_rid.get('page_range')
-        base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_rec')
 
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
-            self.bufferpool.load_page(self.name, self.num_columns, page_rg, base_pg, is_base_rec)
+            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
-        frame_info = (self.name, page_rg, base_pg, is_base_rec)
-        frame = self.bufferpool.frames[self.bufferpool.frame_directory[frame_info]]
+        frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         frame.pin.acquire()
 
         for i in range(len(record.all_columns)):
@@ -260,7 +257,7 @@ class Table:
 
     def update_record(self, updated_rec: Record, rid: int) -> bool:
         self.access_lock.acquire()
-
+        #TODO reorganize this function for flow, esp base page buffer
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
         base_pg = pg_dir_rid.get('base_page')

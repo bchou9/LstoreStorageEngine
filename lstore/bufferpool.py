@@ -23,22 +23,22 @@ class Bufferpool:
         self.path_to_root = path_to_root
         self.merge_buffer = False
 
-    def is_record_in_pool(self, table_name, rec_info: dict) -> bool:
-        is_base_rec = rec_info.get("is_base_rec")
-        pg_range = rec_info.get("page_range")
+    def is_record_in_pool(self, table_name, pg_dir_rid) -> bool:
+        is_base_rec = pg_dir_rid.get("is_base_rec")
+        pg_range = pg_dir_rid.get("page_range")
         if is_base_rec:
-            return (table_name, pg_range, rec_info.get("base_page"), is_base_rec) in self.frame_directory
+            return (table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec) in self.frame_directory
         else:
-            return (table_name, pg_range, rec_info.get("tail_page"), is_base_rec) in self.frame_directory
+            return (table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec) in self.frame_directory
 
-    def get_page_frame(self, table_name, rec_info: dict) -> int:
-        is_base_rec = rec_info.get("is_base_rec")
-        pg_range = rec_info.get("page_range")
+    def get_page_frame(self, table_name, pg_dir_rid) -> int:
+        is_base_rec = pg_dir_rid.get("is_base_rec")
+        pg_range = pg_dir_rid.get("page_range")
 
         if is_base_rec:
-            return self.frame_directory.get((table_name, pg_range, rec_info.get("base_page"), is_base_rec))
+            return self.frame_directory.get((table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec))
         else:
-            return self.frame_directory.get((table_name, pg_range, rec_info.get("tail_page"), is_base_rec))
+            return self.frame_directory.get((table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec))
 
     def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, pg_ind: int, is_base_rec: bool):
         if not is_base_rec:
@@ -89,7 +89,14 @@ class Bufferpool:
             self.frame_count += 1
         return frame_index
 
-    def reload_page(self, frame_index: int):
+    def load_page_from_rid(self, name, pg_dir_rid, num_columns):
+        pg_range = pg_dir_rid.get('page_range')
+        base_pg = pg_dir_rid.get('base_page')
+        is_base_rec = pg_dir_rid.get('is_base_rec')
+
+        self.load_page(name, num_columns, pg_range, base_pg, is_base_rec)
+
+    def reload_page(self, frame_index):
         read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
 
     def commit_page(self, frame_index):
@@ -103,3 +110,7 @@ class Bufferpool:
         for i in range(len(self.frames)):
             if self.frames[i].dirty_bit:
                 self.commit_page(frame_index=i)
+
+    def get_frame(self, name, pg_dir_rid):
+        page_frame_index = self.get_page_frame(name, pg_dir_rid)
+        return self.frames[page_frame_index]
