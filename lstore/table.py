@@ -46,11 +46,13 @@ class Table:
             return False
         else:
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}")
+
             for i in range(BASE_PAGE_COUNT):
                 base_page_file = open(f"{self.table_path}/page_range_{self.num_page_ranges}/base_page_{i}.bin", "wb")
                 for j in range(self.num_columns + META_COLUMN_COUNT):
                     base_page_file.write(bytearray(PAGE_SIZE))
                 base_page_file.close()
+
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages")
 
             tail_page_ct = self.page_ranges[self.num_page_ranges].num_tail_pages
@@ -62,6 +64,7 @@ class Table:
 
         for i in range(self.num_columns + META_COLUMN_COUNT):
             new_tail.write(bytearray(PAGE_SIZE))
+
         new_tail.close()
         self.page_ranges[page_range_ind].num_tail_pages += 1
         return True
@@ -80,7 +83,6 @@ class Table:
         self.access_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
             tail_pg_frm_idx = self.bufferpool.frames[i]
-
             if tail_pg_frm_idx.dirty_bit:
                 write_to_disk(tail_pg_frm_idx.path_to_page_on_disk, tail_pg_frm_idx.all_columns)
                 tail_pg_frm_idx.dirty_bit = False
@@ -222,6 +224,7 @@ class Table:
         if self.num_base_records / ENTRIES_PER_PAGE_RANGE > self.num_page_ranges - 1:
             self.page_ranges.append(PageRange())
             self._allocate_page_range_to_disk()
+
         self.page_directory[rid] = {
             'page_range': math.floor(self.num_base_records / ENTRIES_PER_PAGE_RANGE),
             'base_page': math.floor(self.num_base_records % ENTRIES_PER_PAGE_RANGE / ENTRIES_PER_PAGE),
@@ -238,7 +241,7 @@ class Table:
         pg_dir_rid = self.page_directory.get(rid)
 
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
-            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
+            self.bufferpool.get_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
         frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         frame.pin.acquire()
@@ -255,13 +258,12 @@ class Table:
 
     def update_record(self, updated_rec: Record, rid: int) -> bool:
         self.access_lock.acquire()
-        #TODO reorganize this function for flow, esp base page buffer
         pg_dir_rid = self.page_directory.get(rid)
         page_ind = pg_dir_rid.get('page_index')
         pg_range = pg_dir_rid.get('page_range')
 
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
-            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
+            self.bufferpool.get_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
         self.num_records += 1
         # if page range needs new tail page
@@ -289,17 +291,17 @@ class Table:
         new_update_rid = self.num_records
         new_pg_dir = self.page_directory.get(new_update_rid)
         new_pg_ind = new_pg_dir.get('page_index')
+
         if not self.bufferpool.is_record_in_pool(self.name, new_pg_dir):
-            self.bufferpool.load_page_from_rid(self.name, new_pg_dir, self.num_columns)
+            self.bufferpool.get_page_from_rid(self.name, new_pg_dir, self.num_columns)
 
         try:
             # reload frame with the one from newly loaded bufferpool
             buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
         except Exception:
-            # Page may accidentally got evicted from the previous load
-            # so need to reload the page
-            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
+            # Page may accidentally got evicted from the previous load so reload the page
+            self.bufferpool.get_page_from_rid(self.name, pg_dir_rid, self.num_columns)
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
 
         updated_rec.all_columns[RID_COLUMN] = new_update_rid
@@ -307,8 +309,7 @@ class Table:
         try:
             buffer_base_pg_frame.pin.release()
         except Exception:
-            # If frame was previously exited then it will be unpinned, no need to release and so do nothing
-            pass
+            pass # If frame was previously exited then it will be unpinned. No need to release, so do nothing
 
         buffer_tail_pg_frame = self.bufferpool.get_frame(self.name, new_pg_dir)
         buffer_tail_pg_frame.pin.acquire()
@@ -336,53 +337,40 @@ class Table:
         self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
         pg_range = pg_dir_rid.get('page_range')
-        base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_rec')
         page_ind = pg_dir_rid.get('page_index')
-        all_entries = []
 
         # begin with base page
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
-            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
+            self.bufferpool.get_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
-        frame_info = (self.name, pg_range, base_pg, is_base_rec)
-        frame_index = self.bufferpool.frame_directory.get(frame_info)
-
-        # Pin Page while reading
-        buffer_base_pg_frame = self.bufferpool.frames[frame_index]
-        #buffer_base_pg_frame.pin.acquire()
+        buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
+        all_entries = []
 
         for col in range(self.num_columns + META_COLUMN_COUNT):
             all_entries.append(buffer_base_pg_frame.all_columns[col].read(page_ind))
 
-        # Unpin Page once done
-        #buffer_base_pg_frame.pin.release()
-
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODE_COL]:
             self.access_lock.release()
-            # record rid is same as its base rid
+            # record rid is same as its base rid, and since base record is not updated, there is no associated tail page
             return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
 
-        ind_dict = self.page_directory.get(buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind))
+        # otherwise, base record has been updated so look for latest tail records
+        # indirection value points to latest tail record (which holds latest update to record).
+        indirection_value = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
+        pg_dir_indirection = self.page_directory.get(indirection_value)
+
+        if not self.bufferpool.is_record_in_pool(self.name, pg_dir_indirection):
+            self.bufferpool.get_page_from_rid(self.name, pg_dir_indirection, self.num_columns)
+
         column_update_indices = []
-
-        # begin with tail page
-        ind_dict_tail_pg = ind_dict.get('tail_page')
-        ind_dict_is_base_rec = ind_dict.get("is_base_rec")
-        ind_dict_pg_index = ind_dict.get('page_index')
-
-        if not self.bufferpool.is_record_in_pool(self.name, ind_dict):
-            self.bufferpool.load_page(self.name, self.num_columns, pg_range, ind_dict_tail_pg, ind_dict_is_base_rec)
-
-        ind_frame_info = (self.name, pg_range, ind_dict_tail_pg, ind_dict_is_base_rec)
-        ind_frame_index = self.bufferpool.frame_directory.get(ind_frame_info)
-        buffer_ind_pg_frame = self.bufferpool.frames[ind_frame_index]
-
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
                 column_update_indices.append(i)
 
+        # begin with tail page
+        ind_dict_pg_index = pg_dir_indirection.get('page_index')
+        buffer_ind_pg_frame = self.bufferpool.get_indirection_frame(self.name, pg_range, pg_dir_indirection)
         for index in column_update_indices:
             user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
 

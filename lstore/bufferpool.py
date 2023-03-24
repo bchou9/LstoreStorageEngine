@@ -18,7 +18,7 @@ class Frame:
 class Bufferpool:
     def __init__(self, path_to_root):
         self.frames = []
-        self.frame_directory = {}  #(table_name, page_range, base_or_tail_page_index, is_base_rec)
+        self.frame_dir = {}  #(table_name, page_range, base_or_tail_page_index, is_base_rec)
         self.frame_count = 0
         self.path_to_root = path_to_root
         self.merge_buffer = False
@@ -26,19 +26,20 @@ class Bufferpool:
     def is_record_in_pool(self, table_name, pg_dir_rid) -> bool:
         is_base_rec = pg_dir_rid.get("is_base_rec")
         pg_range = pg_dir_rid.get("page_range")
+
         if is_base_rec:
-            return (table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec) in self.frame_directory
+            return (table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec) in self.frame_dir
         else:
-            return (table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec) in self.frame_directory
+            return (table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec) in self.frame_dir
 
     def get_page_frame(self, table_name, pg_dir_rid) -> int:
         is_base_rec = pg_dir_rid.get("is_base_rec")
         pg_range = pg_dir_rid.get("page_range")
 
         if is_base_rec:
-            return self.frame_directory.get((table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec))
+            return self.frame_dir.get((table_name, pg_range, pg_dir_rid.get("base_page"), is_base_rec))
         else:
-            return self.frame_directory.get((table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec))
+            return self.frame_dir.get((table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec))
 
     def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, pg_ind: int, is_base_rec: bool):
         if not is_base_rec:
@@ -72,7 +73,8 @@ class Bufferpool:
             if last_page.dirty_bit:
                 write_to_disk(last_page.path_to_page_on_disk, last_page.all_columns)
                 self.frames[frame_index].dirty_bit = False
-            del self.frame_directory[last_page.tuple_key]
+
+            del self.frame_dir[last_page.tuple_key]
             self.frames[frame_index] = Frame(path_to_page, table_name)
         else:
             frame_index = self.frame_count
@@ -83,19 +85,22 @@ class Bufferpool:
 
         self.reload_page(frame_index)
         frame_info = (table_name, pg_range_ind, pg_ind, is_base_rec)
-        self.frame_directory[frame_info] = frame_index
+        self.frame_dir[frame_info] = frame_index
         self.frames[frame_index].tuple_key = frame_info
+
         if self.frame_count < BUFFERPOOL_FRAME_CT or self.merge_buffer:
             self.frame_count += 1
         return frame_index
 
-    def load_page_from_rid(self, name, pg_dir_rid, num_columns):
+    def get_page_from_rid(self, name, pg_dir_rid, num_columns):
         pg_range = pg_dir_rid.get('page_range')
         is_base_rec = pg_dir_rid.get('is_base_rec')
+
         if is_base_rec:
             page = pg_dir_rid.get('base_page')
         else:
             page = pg_dir_rid.get('tail_page')
+
         self.load_page(name, num_columns, pg_range, page, is_base_rec)
 
     def reload_page(self, frame_index):
@@ -116,3 +121,13 @@ class Bufferpool:
     def get_frame(self, name, pg_dir_rid):
         page_frame_index = self.get_page_frame(name, pg_dir_rid)
         return self.frames[page_frame_index]
+
+    def get_indirection_frame(self, name, pg_range, pg_dir_indirect):
+        is_base_rec = pg_dir_indirect.get("is_base_rec")
+
+        if is_base_rec:
+            ind_frame_index = self.frame_dir.get((name, pg_range, pg_dir_indirect.get("base_page"), is_base_rec))
+        else:
+            ind_frame_index = self.frame_dir.get((name, pg_range, pg_dir_indirect.get("tail_page"), is_base_rec))
+
+        return self.frames[ind_frame_index]
