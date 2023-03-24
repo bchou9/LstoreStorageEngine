@@ -91,10 +91,12 @@ class Bufferpool:
 
     def load_page_from_rid(self, name, pg_dir_rid, num_columns):
         pg_range = pg_dir_rid.get('page_range')
-        base_pg = pg_dir_rid.get('base_page')
         is_base_rec = pg_dir_rid.get('is_base_rec')
-
-        self.load_page(name, num_columns, pg_range, base_pg, is_base_rec)
+        if is_base_rec:
+            page = pg_dir_rid.get('base_page')
+        else:
+            page = pg_dir_rid.get('tail_page')
+        self.load_page(name, num_columns, pg_range, page, is_base_rec)
 
     def reload_page(self, frame_index):
         read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)

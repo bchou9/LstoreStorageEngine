@@ -42,7 +42,7 @@ class Query:
                     val.append(new_rid)
 
             self.lock.release()
-
+            # latest rid is same as base rid for a newly inserted record
             return self.table.write_new_rec(Record(columns[INDIRECTION], new_rid, new_rid, 0, list(columns)), new_rid)
         else:
             return False

@@ -96,8 +96,7 @@ class Table:
                 # load tail page into buffer
                 for tp_index in range(self.page_ranges[pr_index].num_tail_pages):
                     merge_buffer.load_page(self.name, self.num_columns, pr_index, tp_index, False)
-            except Exception as e:
-                print(e)
+            except Exception:
                 # Process is still working, wait for next round when all the resources are available
                 del merge_buffer
                 self.access_lock.release()
@@ -154,9 +153,8 @@ class Table:
                     if self.bufferpool.is_record_in_pool(self.name, page_from_rid):
                         self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, page_from_rid))
                         #TODO: use get page frame function in rest of table.py
-                except Exception as e:
+                except Exception:
                     # Process is still working, wait for next round when all the resources are available
-                    print(e)
                     del merge_buffer
                     self.access_lock.release()
                     return
@@ -259,21 +257,11 @@ class Table:
         self.access_lock.acquire()
         #TODO reorganize this function for flow, esp base page buffer
         pg_dir_rid = self.page_directory.get(rid)
-        pg_range = pg_dir_rid.get('page_range')
-        base_pg = pg_dir_rid.get('base_page')
-        is_base_rec = pg_dir_rid.get('is_base_rec')
         page_ind = pg_dir_rid.get('page_index')
+        pg_range = pg_dir_rid.get('page_range')
 
-        # begin working with Base
-        if not self.bufferpool.is_record_in_pool(self.name, self.page_directory.get(rid)):
-            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
-
-        base_pg_frame_info = (self.name, pg_range, base_pg, is_base_rec)
-        base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
-        buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
-
-        buffer_base_pg_frame.pin.acquire()
-        # begin working with Base
+        if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
+            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
         self.num_records += 1
         # if page range needs new tail page
@@ -293,41 +281,36 @@ class Table:
             'is_base_rec': False
         }
 
+        # begin working with Base
+        buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
+        buffer_base_pg_frame.pin.acquire()
+
+        # begin working with Tail
         new_update_rid = self.num_records
         new_pg_dir = self.page_directory.get(new_update_rid)
-        new_pg_range = new_pg_dir.get('page_range')
-        new_tail_pg = new_pg_dir.get('tail_page')
         new_pg_ind = new_pg_dir.get('page_index')
-        new_is_base_rec = new_pg_dir.get('is_base_rec')
-        # begin working with Tail
         if not self.bufferpool.is_record_in_pool(self.name, new_pg_dir):
-            self.bufferpool.load_page(self.name, self.num_columns, new_pg_range, new_tail_pg, new_is_base_rec)
+            self.bufferpool.load_page_from_rid(self.name, new_pg_dir, self.num_columns)
 
         try:
             # reload frame with the one from newly loaded bufferpool
-            base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
-            buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
+            buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
-        except Exception as e:
+        except Exception:
             # Page may accidentally got evicted from the previous load
             # so need to reload the page
-            print(e)
-            self.bufferpool.load_page(self.name, self.num_columns, pg_range, base_pg, is_base_rec)
+            self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
             updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
 
         updated_rec.all_columns[RID_COLUMN] = new_update_rid
 
         try:
             buffer_base_pg_frame.pin.release()
-        except Exception as e:
+        except Exception:
             # If frame was previously exited then it will be unpinned, no need to release and so do nothing
-            print(e)
             pass
 
-        tail_pg_frame_info = (self.name, new_pg_range, new_tail_pg, False)
-        tail_pg_frame_index = self.bufferpool.frame_directory.get(tail_pg_frame_info)
-
-        buffer_tail_pg_frame = self.bufferpool.frames[tail_pg_frame_index]
+        buffer_tail_pg_frame = self.bufferpool.get_frame(self.name, new_pg_dir)
         buffer_tail_pg_frame.pin.acquire()
         for i in range(len(updated_rec.all_columns)):
             buffer_tail_pg_frame.all_columns[i].write(updated_rec.all_columns[i], new_pg_ind)
@@ -337,8 +320,7 @@ class Table:
 
         # reload buffer_base_pg_frame since bufferpool got reloaded due to
         # page accidentally got evicted from the previous load
-        base_page_frame_index = self.bufferpool.frame_directory[base_pg_frame_info]
-        buffer_base_pg_frame = self.bufferpool.frames[base_page_frame_index]
+        buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         buffer_base_pg_frame.pin.acquire()
         buffer_base_pg_frame.all_columns[INDIRECTION].write(new_update_rid, page_ind)
         buffer_base_pg_frame.all_columns[SCHEMA_ENCODE_COL].write(updated_rec.all_columns[SCHEMA_ENCODE_COL], page_ind)
