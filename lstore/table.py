@@ -160,7 +160,6 @@ class Table:
 
     def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_rec_idx: int, tail_pg_frame: Frame):
         # performs the merging of the tail records with the base page
-        column_update_indices = []
         page_from_rid = self.page_directory.get(base_rid)
         base_pg_ind = page_from_rid.get('base_page')
         page_ind = page_from_rid.get('page_index')
@@ -170,10 +169,7 @@ class Table:
 
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if schema_encoding & (1 << i - META_COLUMN_COUNT) > 0:
-                column_update_indices.append(i)
-
-        for col_idx in column_update_indices:
-            base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_rec_idx), page_ind)
+                base_pg_frame.all_columns[i].write(tail_pg_frame.all_columns[i].read(tail_rec_idx), page_ind)
 
         # TPS is a lineage information that is kept in every base page and tracks the RID of the last tail record (TID)
         # that has been applied (merged) to a base page. The TID space is from 2^64 to 0, decreasing monotonically.
@@ -356,16 +352,12 @@ class Table:
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_indirection):
             self.bufferpool.get_page_from_rid(self.name, pg_dir_indirection, self.num_columns)
 
-        column_update_indices = []
-        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
-            if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
-                column_update_indices.append(i)
-
         # begin with tail page
         ind_dict_pg_index = pg_dir_indirection.get('page_index')
         buffer_ind_pg_frame = self.bufferpool.get_indirection_frame(self.name, pg_range, pg_dir_indirection)
-        for index in column_update_indices:
-            user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
+        for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
+            if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:
+                user_cols[i - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[i].read(ind_dict_pg_index)
 
         # done with tail and base Page
         self.access_lock.release()
