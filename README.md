@@ -1,6 +1,6 @@
 # L-Store (ECS 165A - Winter 2022)
 
-## Milestone 1
+## Required steps for all milestones
 ### Dependency
 
 The following dependencies need to be installed for the database to work:
