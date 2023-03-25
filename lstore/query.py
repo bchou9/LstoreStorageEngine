@@ -3,7 +3,6 @@ from copy import deepcopy
 
 from lstore.record import *
 
-
 class Query:
     def __init__(self, table):
         self.table = table

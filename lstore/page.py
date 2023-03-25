@@ -1,7 +1,6 @@
 from lstore.config import *
 
 class Page:
-
     def __init__(self, column_num):
         self.num_records = 0
         self.column_num = column_num

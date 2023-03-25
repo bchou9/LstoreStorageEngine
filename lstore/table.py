@@ -7,7 +7,6 @@ from lstore.index import Index
 from lstore.page import *
 from lstore.record import *
 
-
 class PageRange:
     def __init__(self):
         self.num_tail_pages = 0
@@ -79,6 +78,14 @@ class Table:
         else:
             return False
 
+    @staticmethod
+    def _commit_updated_base_to_disk(updated_base_pages, merge_buffer: Bufferpool):
+        for bp_frame in updated_base_pages:
+            merge_buffer.frames[bp_frame].pin.acquire()
+            merge_buffer.frames[bp_frame].dirty_bit = True
+            merge_buffer.commit_page(bp_frame)
+            merge_buffer.frames[bp_frame].pin.release()
+
     def __merge(self):
         self.access_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
@@ -105,9 +112,7 @@ class Table:
                 return
 
             # traverse tail pages in reverse order, use base rid to update base page record and add to log
-            # then use the base rid to update the BasePage record and
-            # keep a log of which BasePages were updated
-
+            # then use the base rid to update the BasePage record, and keep a log of which BasePages were updated
             updated_records = {}
             updated_base_pages = {}
             tp_start_frame_index = BASE_PAGE_COUNT
@@ -120,41 +125,31 @@ class Table:
                 tail_rec_idx_update = 0
 
                 for tail_rec_idx in range(ENTRIES_PER_PAGE -1, -1, -1):
-                    # When scanning the tail pages, for each tail record, we need to determine its
-                    # corresponding base record. So use a BaseRID column, that tracks the RID of the
-                    # original base record for each tail record. Once the merged base pages are created,
-                    # the page directory is updated to point to the new pages.
+                    # When scanning the tail pages, for each tail record, need to determine corresponding base record.
+                    # So use BaseRID column, that tracks the RID of original base record for each tail record.
+                    # Once merged base pages are created, page directory is updated to point to the new pages.
                     base_rid = base_rid_col.read(tail_rec_idx)
-
                     if base_rid not in updated_records:
                         # latest update found
                         base_rid_to_update = base_rid
                         tail_rec_idx_update = tail_rec_idx
-                        #TODO move below to outer for loop and put into function
-                        updated_records[base_rid_to_update] = True
-                        page_from_rid = self.page_directory.get(base_rid_to_update)
-                        base_page = page_from_rid.get('base_page')
-                        updated_base_pages[base_page] = True
+
+                updated_records[base_rid_to_update] = True
+                page_from_rid = self.page_directory.get(base_rid_to_update)
+                base_page = page_from_rid.get('base_page')
+                updated_base_pages[base_page] = True
                 self.__base_page_update(merge_buffer, base_rid_to_update, tail_rec_idx_update, tail_pg_frame)
 
-            # commit updated base page to disk
-            for bp_frame in updated_base_pages:
-                #TODO put into function
-                merge_buffer.frames[bp_frame].pin.acquire()
-                merge_buffer.frames[bp_frame].dirty_bit = True
-                merge_buffer.commit_page(bp_frame)
-                merge_buffer.frames[bp_frame].pin.release()
+            self._commit_updated_base_to_disk(updated_base_pages, merge_buffer)
 
             # load back update base page from disk to update bufferpool
             for updated_base_page in updated_base_pages:
-                updated_base_page_rid = updated_base_page * ENTRIES_PER_PAGE
-
                 # Check if all the resources are available to merge
+                updated_base_page_rid = updated_base_page * ENTRIES_PER_PAGE
                 page_from_rid = self.page_directory.get(updated_base_page_rid)
                 try:
                     if self.bufferpool.is_record_in_pool(self.name, page_from_rid):
                         self.bufferpool.reload_page(self.bufferpool.get_page_frame(self.name, page_from_rid))
-                        #TODO: use get page frame function in rest of table.py
                 except Exception:
                     # Process is still working, wait for next round when all the resources are available
                     del merge_buffer
@@ -180,9 +175,8 @@ class Table:
         for col_idx in column_update_indices:
             base_pg_frame.all_columns[col_idx].write(tail_pg_frame.all_columns[col_idx].read(tail_rec_idx), page_ind)
 
-        # TPS is a lineage information that is kept in every base page and tracks the RID of
-        # the last tail record (TID) that has been applied (merged) to a base page.
-        # The TID space could be from 2^64 to 0, decreasing monotonically.
+        # TPS is a lineage information that is kept in every base page and tracks the RID of the last tail record (TID)
+        # that has been applied (merged) to a base page. The TID space is from 2^64 to 0, decreasing monotonically.
         tail_rid = tail_pg_frame.all_columns[RID_COLUMN].read(tail_rec_idx)
         self.page_directory[base_rid]['tps'] = tail_rid
 
@@ -211,9 +205,9 @@ class Table:
         page_directory_file = open(f"{self.table_path}/page_directory.pkl", "wb")
         if page_directory_file == False or page_directory_file is None:
             return False
+
         pickle.dump(self.page_directory, page_directory_file)
         page_directory_file.close()
-
         return True
 
     def new_base_rid(self) -> int:
@@ -239,7 +233,6 @@ class Table:
         self.access_lock.acquire()
 
         pg_dir_rid = self.page_directory.get(rid)
-
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
             self.bufferpool.get_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
@@ -309,7 +302,8 @@ class Table:
         try:
             buffer_base_pg_frame.pin.release()
         except Exception:
-            pass # If frame was previously exited then it will be unpinned. No need to release, so do nothing
+            # If frame was previously exited then it will be unpinned. No need to release, so do nothing
+            pass
 
         buffer_tail_pg_frame = self.bufferpool.get_frame(self.name, new_pg_dir)
         buffer_tail_pg_frame.pin.acquire()
@@ -319,8 +313,7 @@ class Table:
         buffer_tail_pg_frame.dirty_bit = True
         buffer_tail_pg_frame.pin.release()
 
-        # reload buffer_base_pg_frame since bufferpool got reloaded due to
-        # page accidentally got evicted from the previous load
+        # reload buffer_base_pg_frame since bufferpool got reloaded due to page evicted from previous load
         buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         buffer_base_pg_frame.pin.acquire()
         buffer_base_pg_frame.all_columns[INDIRECTION].write(new_update_rid, page_ind)
@@ -352,7 +345,7 @@ class Table:
         user_cols = all_entries[KEY_COLUMN:]
         if not all_entries[SCHEMA_ENCODE_COL]:
             self.access_lock.release()
-            # record rid is same as its base rid, and since base record is not updated, there is no associated tail page
+            # record rid is same as its base rid. Since base record is not updated, there is no associated tail page
             return Record(all_entries[KEY_COLUMN], rid, rid, all_entries[SCHEMA_ENCODE_COL], user_cols)
 
         # otherwise, base record has been updated so look for latest tail records
@@ -374,7 +367,7 @@ class Table:
         for index in column_update_indices:
             user_cols[index - META_COLUMN_COUNT] = buffer_ind_pg_frame.all_columns[index].read(ind_dict_pg_index)
 
-        # done with tail Page
+        # done with tail and base Page
         self.access_lock.release()
         return Record(all_entries[KEY_COLUMN],
                       buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind),

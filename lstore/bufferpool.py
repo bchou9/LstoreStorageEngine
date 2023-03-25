@@ -3,7 +3,6 @@ from datetime import datetime
 
 from lstore.page import *
 
-
 class Frame:
     def __init__(self, path_to_page_on_disk, table_name):
         self.all_columns = []
