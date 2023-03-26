@@ -82,7 +82,9 @@ class Bufferpool:
         self.frames[frame_index].time_in_bufferpool = datetime.now()
         self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
 
-        self.reload_page(frame_index)
+        # performing the actual loading of the columns of the page frame from disk
+        self.load_page_frame(frame_index)
+
         frame_info = (table_name, pg_range_ind, pg_ind, is_base_rec)
         self.frame_dir[frame_info] = frame_index
         self.frames[frame_index].tuple_key = frame_info
@@ -91,7 +93,7 @@ class Bufferpool:
             self.frame_count += 1
         return frame_index
 
-    def get_page_from_rid(self, name, pg_dir_rid, num_columns):
+    def load_page_from_rid(self, name, pg_dir_rid, num_columns):
         pg_range = pg_dir_rid.get('page_range')
         is_base_rec = pg_dir_rid.get('is_base_rec')
 
@@ -102,7 +104,7 @@ class Bufferpool:
 
         self.load_page(name, num_columns, pg_range, page, is_base_rec)
 
-    def reload_page(self, frame_index):
+    def load_page_frame(self, frame_index):
         read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
 
     def commit_page(self, frame_index):
@@ -130,3 +132,7 @@ class Bufferpool:
             ind_frame_index = self.frame_dir.get((name, pg_range, pg_dir_indirect.get("tail_page"), is_base_rec))
 
         return self.frames[ind_frame_index]
+
+    def reload_page_from_frame(self, name, page_from_rid):
+        page_frame_instance = self.get_page_frame(name, page_from_rid)
+        self.load_page_frame(page_frame_instance)
