@@ -64,7 +64,6 @@ class Query:
             return False
 
     def update(self, key, *columns):
-
         valid_rid = self.table.index.locate(0, key)[0]
         if valid_rid is None or list(columns)[0]:
             return False
@@ -89,7 +88,6 @@ class Query:
                     continue
 
             self.lock.release()
-
             self.table.update_record(Record(key, None, valid_rid, set_encode, current_record_data), valid_rid)
             return
         else:

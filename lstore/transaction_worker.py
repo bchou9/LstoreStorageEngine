@@ -1,10 +1,7 @@
 import threading
 
 class TransactionWorker:
-
-    """
     # Creates a transaction worker object.
-    """
     def __init__(self, transactions=None):
         if transactions is None:
             transactions = []
@@ -13,31 +10,24 @@ class TransactionWorker:
         self.result = 0
         self.thread = None
 
-    """
-    Appends t to transactions
-    """
+    # Appends t to transactions
     def add_transaction(self, t):
         self.transactions.append(t)
 
-    """
-    Runs all transaction as a thread
-    """
+    # Runs all transaction as a thread
     def run(self):
         self.thread = threading.Thread(target=self.__run)
         self.thread.daemon = False # Do not run it in the background
         self.thread.start()
         return
         # here you need to create a thread and call __run
-    
 
-    """
-    Waits for the worker to finish
-    """
+    # Waits for the worker to finish
     def join(self):
         self.thread.join()
         return
 
-
+    # Executes the transaction
     def __run(self):
         for transaction in self.transactions:
             # each transaction returns True if committed or False if aborted

@@ -1,20 +1,15 @@
 class Transaction:
-
-    """
     # Creates a transaction object.
-    """
     def __init__(self):
         self.queries = []
         self.table = None
         pass
 
-    """
     # Adds the given query to this transaction
     # Example:
     # q = Query(grades_table)
     # t = Transaction()
     # t.add_query(q.update, grades_table, 0, *[None, 1, None, 2, None])
-    """
     def add_query(self, query, table, *args):
         self.queries.append((query, args))
         self.table = table

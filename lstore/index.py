@@ -8,24 +8,19 @@ class Index:
     def __init__(self, table):
         # One index for each table. All our empty initially.
         # [{key: [rid]}, {value1: [rid1, rid2]}, {}]
-        #self.indices = [{} for _ in range(table.num_columns)]
+        # self.indices = [{} for _ in range(table.num_columns)]
         self.btrees = [IOBTree() for _ in range(table.num_columns)]
         self.btrees = [None] * table.num_columns
 
-    """
     # returns the location of all records with the given value on column "column"
-    """
     def locate(self, column, value):
         if not self.btrees[column].has_key(value):
             return None
         return self.btrees[column].get(value)
 
-    """
     # Returns the RIDs of all records with values in column "column" between "begin" and "end"
-    """
     def locate_range(self, begin, end, column):
         # Generate all value in the range
-
         all_rids_in_range =  self.btrees[column].values(min=begin,max=end)
         rids = []
         for rid in all_rids_in_range:
@@ -80,14 +75,10 @@ class Index:
                 res.append(tot)
         return res
 
-    """
     # optional: Create index on specific column
-    """
     def create_index(self, column_number):
         self.btrees[column_number] = IOBTree()
 
-    """
     # optional: Drop index of specific column
-    """
     def drop_index(self, column_number):
         self.btrees[column_number] = None

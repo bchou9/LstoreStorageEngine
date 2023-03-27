@@ -57,10 +57,10 @@ class Table:
             tail_page_ct = self.page_ranges[self.num_page_ranges].num_tail_pages
             self._allocate_new_tail_page(self.num_page_ranges, tail_page_ct)
             self.num_page_ranges += 1
+            return True
 
     def _allocate_new_tail_page(self, page_range_ind: int, tail_page_ind: int):
         new_tail = open(f"{self.table_path}/page_range_{page_range_ind}/tail_pages/tail_page_{tail_page_ind}.bin", "wb")
-
         for i in range(self.num_columns + META_COLUMN_COUNT):
             new_tail.write(bytearray(PAGE_SIZE))
 
@@ -89,15 +89,15 @@ class Table:
     def __merge(self):
         self.access_lock.acquire()
         for i in range(len(self.bufferpool.frames)):
-            tail_pg_frm_idx = self.bufferpool.frames[i]
-            if tail_pg_frm_idx.dirty_bit:
-                write_to_disk(tail_pg_frm_idx.path_to_page_on_disk, tail_pg_frm_idx.all_columns)
-                tail_pg_frm_idx.dirty_bit = False
+            pg_frm_idx = self.bufferpool.frames[i]
+            if pg_frm_idx.dirty_bit:
+                write_to_disk(pg_frm_idx.path_to_page_on_disk, pg_frm_idx.all_columns)
+                pg_frm_idx.dirty_bit = False
 
         for pr_index in range(self.num_page_ranges):
             merge_buffer = Bufferpool(self.bufferpool.path_to_root)
             merge_buffer.merge_buffer = True
-            # Check if all the resources are available to merge
+            # Check if all the resources are available to merge else execption is thrown and handled
             try:
                 # load base page into buffer
                 for bp_index in range(BASE_PAGE_COUNT):
@@ -114,15 +114,15 @@ class Table:
             # traverse tail pages in reverse order, use base rid to update base page record and add to log
             # then use the base rid to update the BasePage record, and keep a log of which BasePages were updated
             updated_records = {}
-            updated_base_pages = {}
+            updated_base_pages_idx = {}
             tp_start_frame_index = BASE_PAGE_COUNT
             tp_end_frame_index = merge_buffer.frame_count - 1
-
-            for tail_pg_frm_idx in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
-                tail_pg_frame = merge_buffer.frames[tail_pg_frm_idx]
+            # range(start from last index, end at first index, decrement by 1)
+            for tail_pg_frame_idx in range(tp_end_frame_index, tp_start_frame_index - 1, -1):
+                tail_pg_frame = merge_buffer.frames[tail_pg_frame_idx]
                 base_rid_col = tail_pg_frame.all_columns[BASE_RID_COL]
                 base_rid_to_update = 0
-                tail_rec_idx_update = 0
+                tail_rec_idx_merge_to_base = 0
 
                 for tail_rec_idx in range(ENTRIES_PER_PAGE -1, -1, -1):
                     # When scanning the tail pages, for each tail record, need to determine corresponding base record.
@@ -132,18 +132,19 @@ class Table:
                     if base_rid not in updated_records:
                         # latest update found
                         base_rid_to_update = base_rid
-                        tail_rec_idx_update = tail_rec_idx
+                        tail_rec_idx_merge_to_base = tail_rec_idx
 
                 updated_records[base_rid_to_update] = True
                 page_from_rid = self.page_directory.get(base_rid_to_update)
                 base_page = page_from_rid.get('base_page')
-                updated_base_pages[base_page] = True
-                self.__base_page_update(merge_buffer, base_rid_to_update, tail_rec_idx_update, tail_pg_frame)
+                updated_base_pages_idx[base_page] = True
+                self.__base_page_update(merge_buffer, base_rid_to_update, tail_rec_idx_merge_to_base, tail_pg_frame)
 
-            self._commit_updated_base_to_disk(updated_base_pages, merge_buffer)
+            # update the disk's copy of the same base page with the merged one from the merge buffer
+            self._commit_updated_base_to_disk(updated_base_pages_idx, merge_buffer)
 
-            # load back update base page from disk to update bufferpool
-            for updated_base_page in updated_base_pages:
+            # load back the merged base page from disk to update bufferpool's copy of the same base page
+            for updated_base_page in updated_base_pages_idx:
                 # Check if all the resources are available to merge
                 updated_base_page_rid = updated_base_page * ENTRIES_PER_PAGE
                 page_from_rid = self.page_directory.get(updated_base_page_rid)
@@ -158,15 +159,14 @@ class Table:
             del merge_buffer
         self.access_lock.release()
 
-    def __base_page_update(self, buffer: Bufferpool, base_rid: int, tail_rec_idx: int, tail_pg_frame: Frame):
+    def __base_page_update(self, merge_buffer: Bufferpool, base_rid: int, tail_rec_idx: int, tail_pg_frame: Frame):
         # performs the merging of the tail records with the base page
         page_from_rid = self.page_directory.get(base_rid)
         base_pg_ind = page_from_rid.get('base_page')
         page_ind = page_from_rid.get('page_index')
 
-        base_pg_frame = buffer.frames[base_pg_ind]
+        base_pg_frame = merge_buffer.frames[base_pg_ind]
         schema_encoding = base_pg_frame.all_columns[SCHEMA_ENCODE_COL].read(page_ind)
-
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if schema_encoding & (1 << i - META_COLUMN_COUNT) > 0:
                 base_pg_frame.all_columns[i].write(tail_pg_frame.all_columns[i].read(tail_rec_idx), page_ind)
@@ -234,7 +234,6 @@ class Table:
 
         frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         frame.pin.acquire()
-
         for i in range(len(record.all_columns)):
             frame.all_columns[i].write(record.all_columns[i], pg_dir_rid.get('page_index'))
 
@@ -248,14 +247,13 @@ class Table:
     def update_record(self, updated_rec: Record, rid: int) -> bool:
         self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
-        page_ind = pg_dir_rid.get('page_index')
-        pg_range = pg_dir_rid.get('page_range')
 
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
             self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
         self.num_records += 1
         # if page range needs new tail page
+        pg_range = pg_dir_rid.get('page_range')
         page_ranges_inst = self.page_ranges[pg_range]
         tail_pg_ct = page_ranges_inst.num_tail_pages
         tail_rec_ct = page_ranges_inst.num_tail_records
@@ -274,6 +272,7 @@ class Table:
 
         buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         buffer_base_pg_frame.pin.acquire()
+        page_ind = pg_dir_rid.get('page_index')
         updated_rec.all_columns[INDIRECTION] = buffer_base_pg_frame.all_columns[INDIRECTION].read(page_ind)
         updated_rec.all_columns[RID_COLUMN] = new_update_rid
         buffer_base_pg_frame.all_columns[INDIRECTION].write(new_update_rid, page_ind)
@@ -282,13 +281,13 @@ class Table:
         buffer_base_pg_frame.pin.release()
 
         new_pg_dir = self.page_directory.get(new_update_rid)
-        new_pg_ind = new_pg_dir.get('page_index')
 
         if not self.bufferpool.is_record_in_pool(self.name, new_pg_dir):
             self.bufferpool.load_page_from_rid(self.name, new_pg_dir, self.num_columns)
 
         buffer_tail_pg_frame = self.bufferpool.get_frame(self.name, new_pg_dir)
         buffer_tail_pg_frame.pin.acquire()
+        new_pg_ind = new_pg_dir.get('page_index')
         for i in range(len(updated_rec.all_columns)):
             buffer_tail_pg_frame.all_columns[i].write(updated_rec.all_columns[i], new_pg_ind)
 
@@ -299,21 +298,19 @@ class Table:
         self.access_lock.release()
         return True
 
-    def read_record(self, rid) -> Record:
+    def read_record(self, rid: int) -> Record:
         self.access_lock.acquire()
         pg_dir_rid = self.page_directory.get(rid)
-        pg_range = pg_dir_rid.get('page_range')
-        page_ind = pg_dir_rid.get('page_index')
 
         # begin with base page
         if not self.bufferpool.is_record_in_pool(self.name, pg_dir_rid):
             self.bufferpool.load_page_from_rid(self.name, pg_dir_rid, self.num_columns)
 
-        buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         all_entries = []
-
-        # reading in data for each column of the record requested by user
+        page_ind = pg_dir_rid.get('page_index')
+        buffer_base_pg_frame = self.bufferpool.get_frame(self.name, pg_dir_rid)
         for col in range(self.num_columns + META_COLUMN_COUNT):
+            # reading in data for each column of the record requested by user
             all_entries.append(buffer_base_pg_frame.all_columns[col].read(page_ind))
 
         user_cols = all_entries[KEY_COLUMN:]
@@ -332,6 +329,7 @@ class Table:
 
         # begin with tail page
         ind_dict_pg_index = pg_dir_indirection.get('page_index')
+        pg_range = pg_dir_rid.get('page_range')
         buffer_ind_pg_frame = self.bufferpool.get_indirection_frame(self.name, pg_range, pg_dir_indirection)
         for i in range(KEY_COLUMN, self.num_columns + META_COLUMN_COUNT):
             if all_entries[SCHEMA_ENCODE_COL] & (1 << i - META_COLUMN_COUNT) > 0:

@@ -80,7 +80,7 @@ class Bufferpool:
             self.frames.append(Frame(path_to_page, table_name))
 
         self.frames[frame_index].time_in_bufferpool = datetime.now()
-        self.frames[frame_index].all_columns = [Page(i) for i in range(num_columns + META_COLUMN_COUNT)]
+        self.frames[frame_index].all_columns = [Page() for _ in range(num_columns + META_COLUMN_COUNT)]
 
         # performing the actual loading of the columns of the page frame from disk
         self.load_page_frame(frame_index)

@@ -1,9 +1,8 @@
 from lstore.config import *
 
 class Page:
-    def __init__(self, column_num):
+    def __init__(self):
         self.num_records = 0
-        self.column_num = column_num
         self.data = bytearray(PAGE_SIZE)
 
     def write(self, value, row) -> bool:
