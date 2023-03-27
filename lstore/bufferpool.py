@@ -40,12 +40,12 @@ class Bufferpool:
             return self.frame_dir.get((table_name, pg_range, pg_dir_rid.get("tail_page"), is_base_rec))
 
     def load_page(self, table_name: str, num_columns: int, pg_range_ind: int, pg_ind: int, is_base_rec: bool):
-        if not is_base_rec:
-            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
-                           f"tail_pages/tail_page_{pg_ind}.bin"
-        else:
+        if is_base_rec:
             path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
                            f"base_page_{pg_ind}.bin"
+        else:
+            path_to_page = f"{self.path_to_root}/{table_name}/page_range_{pg_range_ind}/" \
+                           f"tail_pages/tail_page_{pg_ind}.bin"
 
         if self.frame_count == BUFFERPOOL_FRAME_CT and not self.merge_buffer:
             # Evict a frame if the bufferpool is full and is not being used to merge tail pages
@@ -107,11 +107,12 @@ class Bufferpool:
         read_from_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
 
     def commit_page(self, frame_index):
-        if not self.frames[frame_index].dirty_bit:
-            return False
-        else:
+        if self.frames[frame_index].dirty_bit:
             write_to_disk(self.frames[frame_index].path_to_page_on_disk, self.frames[frame_index].all_columns)
             self.frames[frame_index].dirty_bit = False
+            return True
+        else:
+            return False
 
     def commit_all_frames(self):
         for i in range(len(self.frames)):
