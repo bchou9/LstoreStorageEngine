@@ -4,12 +4,11 @@ from datetime import datetime
 from lstore.page import *
 
 class Frame:
-    def __init__(self, path_to_page_on_disk, table_name):
+    def __init__(self, path_to_page_on_disk):
         self.all_columns = []
         self.access_ct = 0 # no of times the page was accessed
         self.time_in_bufferpool = 0 # last time the page was accessed
         self.path_to_page_on_disk = path_to_page_on_disk
-        self.table_name = table_name
         self.dirty_bit = False
         self.pin = threading.Lock() # pin is managed by threading library to prevent conflicts
         self.tuple_key = None
@@ -74,10 +73,10 @@ class Bufferpool:
                 self.frames[frame_index].dirty_bit = False
 
             del self.frame_dir[last_page.tuple_key]
-            self.frames[frame_index] = Frame(path_to_page, table_name)
+            self.frames[frame_index] = Frame(path_to_page)
         else:
             frame_index = self.frame_count
-            self.frames.append(Frame(path_to_page, table_name))
+            self.frames.append(Frame(path_to_page))
 
         self.frames[frame_index].time_in_bufferpool = datetime.now()
         self.frames[frame_index].all_columns = [Page() for _ in range(num_columns + META_COLUMN_COUNT)]
