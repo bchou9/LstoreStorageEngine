@@ -46,26 +46,31 @@ class Table:
         else:
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}")
 
-            for i in range(BASE_PAGE_COUNT):
-                base_page_file = open(f"{self.table_path}/page_range_{self.num_page_ranges}/base_page_{i}.bin", "wb")
-                for j in range(self.num_columns + META_COLUMN_COUNT):
-                    base_page_file.write(bytearray(PAGE_SIZE))
-                base_page_file.close()
+            self._allocate_new_base_page()
 
             os.mkdir(f"{self.table_path}/page_range_{self.num_page_ranges}/tail_pages")
-
             tail_page_ct = self.page_ranges[self.num_page_ranges].num_tail_pages
+
             self._allocate_new_tail_page(self.num_page_ranges, tail_page_ct)
+
             self.num_page_ranges += 1
             return True
 
-    def _allocate_new_tail_page(self, page_range_ind: int, tail_page_ind: int):
-        new_tail = open(f"{self.table_path}/page_range_{page_range_ind}/tail_pages/tail_page_{tail_page_ind}.bin", "wb")
-        for i in range(self.num_columns + META_COLUMN_COUNT):
-            new_tail.write(bytearray(PAGE_SIZE))
+    def _allocate_new_base_page(self):
+        for i in range(BASE_PAGE_COUNT):
+            new_base_pg = open(f"{self.table_path}/page_range_{self.num_page_ranges}/base_page_{i}.bin", "wb")
+            for _ in range(self.num_columns + META_COLUMN_COUNT):
+                new_base_pg.write(bytearray(PAGE_SIZE))
 
-        new_tail.close()
-        self.page_ranges[page_range_ind].num_tail_pages += 1
+            new_base_pg.close()
+
+    def _allocate_new_tail_page(self, pg_range_ind: int, tail_pg_ind: int):
+        new_tail_pg = open(f"{self.table_path}/page_range_{pg_range_ind}/tail_pages/tail_page_{tail_pg_ind}.bin", "wb")
+        for _ in range(self.num_columns + META_COLUMN_COUNT):
+            new_tail_pg.write(bytearray(PAGE_SIZE))
+
+        new_tail_pg.close()
+        self.page_ranges[pg_range_ind].num_tail_pages += 1
         return True
 
     def merge(self, rid: int):
